@@ -1,0 +1,41 @@
+{
+  "task": "risk_fire",
+  "method": "physics-based index: mean of within-map ranks of the factors",
+  "factors": [
+    "dry vegetation (low NDMI)",
+    "dry surroundings (NDMI 300 m)",
+    "fuel amount (NDVI)",
+    "slope (fire runs uphill)",
+    "low NBR"
+  ],
+  "validation_on_real_events": {
+    "EMSR675 Salakos": {
+      "auc": 0.461,
+      "share_of_real_area_in_top20pct_risk": 0.145,
+      "real_area_fraction": 0.353
+    },
+    "EMSR686 Aristino": {
+      "auc": 0.639,
+      "share_of_real_area_in_top20pct_risk": 0.223,
+      "real_area_fraction": 0.719
+    },
+    "EMSR837 Odollo": {
+      "auc": 0.692,
+      "share_of_real_area_in_top20pct_risk": 0.276,
+      "real_area_fraction": 0.464
+    },
+    "EMSR837 Villablino": {
+      "auc": 0.7,
+      "share_of_real_area_in_top20pct_risk": 0.434,
+      "real_area_fraction": 0.042
+    }
+  },
+  "summary": {
+    "mean_auc": 0.623,
+    "mean_share_in_top20pct": 0.27,
+    "events": 4
+  },
+  "how_to_read": "AUC 0.5 = random, 1.0 = perfect ranking; share_in_top20pct = how much of what really burnt/flooded falls in the 20% of the map rated riskiest (random = 0.20)",
+  "labels": "Copernicus EMS / UNOSAT maps of what actually burnt / flooded",
+  "note": "Relative risk within the mapped area, from conditions BEFORE the event. Sensor/weather triggers scale it at run time."
+}

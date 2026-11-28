@@ -1,0 +1,7 @@
+numpy
+rasterio
+onnxruntime
+pillow
+scipy
+scikit-learn
+geopandas
