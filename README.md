@@ -2,6 +2,8 @@
 
 <!-- cSpell:words Kinéis -->
 
+The [Copernicus imagery downloader](satellite/README.md) retrieves Sentinel-1 radar and Sentinel-2 true-colour imagery for local analysis.
+
 > Emergency intelligence and evacuation planning when terrestrial communication networks fail.
 
 **Project:** CASSINI Hackathon 2026 — Space-enabled crisis response and civil resilience  
