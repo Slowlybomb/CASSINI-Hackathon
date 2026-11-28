@@ -9,6 +9,8 @@ class FloodScenario {
     required this.id,
     required this.title,
     required this.basemapStyleUrl,
+    required this.basemapDownloadEnabled,
+    required this.satelliteStyleUrl,
     required this.bounds,
     required this.minZoom,
     required this.maxZoom,
@@ -19,6 +21,8 @@ class FloodScenario {
   final String id;
   final String title;
   final String? basemapStyleUrl;
+  final bool basemapDownloadEnabled;
+  final String? satelliteStyleUrl;
   final List<double> bounds;
   final double minZoom;
   final double maxZoom;
@@ -93,11 +97,8 @@ class FloodScenario {
       throw const FormatException('Invalid scenario map bounds or zoom range');
     }
     final style = manifest['basemapStyleUrl'];
-    if (style != null) {
-      final uri = Uri.tryParse(_string(style));
-      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-        throw const FormatException('Expected an HTTPS basemap style URL');
-      }
+    if (style != null && _httpsStyle(style) == null) {
+      throw const FormatException('Expected an HTTPS basemap style URL');
     }
     final initial = parseStage(FloodStage.initial);
     final closure = parseStage(FloodStage.closure);
@@ -114,6 +115,9 @@ class FloodScenario {
       id: _string(manifest['id']),
       title: _string(manifest['title']),
       basemapStyleUrl: style as String?,
+      basemapDownloadEnabled:
+          style != null && manifest['basemapDownloadEnabled'] == true,
+      satelliteStyleUrl: _httpsStyle(manifest['satelliteStyleUrl']),
       bounds: List.unmodifiable(bounds),
       minZoom: minZoom,
       maxZoom: maxZoom,
@@ -121,6 +125,14 @@ class FloodScenario {
       closure: closure,
     );
   }
+}
+
+String? _httpsStyle(Object? value) {
+  if (value is! String) return null;
+  final uri = Uri.tryParse(value);
+  return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty
+      ? value
+      : null;
 }
 
 class ScenarioStage {
