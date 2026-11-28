@@ -7,7 +7,7 @@
       "properties": {
         "id": "start-zabalka",
         "kind": "start",
-        "label": "Scenario start (Zabalka, simulated)",
+        "label": "Demo starting point",
         "source": "Simulated position chosen by SAOL team",
         "simulated": true
       },
@@ -657,8 +657,8 @@
       "properties": {
         "id": "closure-pankrativskyi",
         "kind": "closure",
-        "label": "Pankrativskyi Bridge closed (simulated)",
-        "source": "Simulated closure; point at the centre of Pankrativskyi Bridge (OpenStreetMap way 320663666)",
+        "label": "Simulated closure",
+        "source": "Simulated closure of the Pankrativskyi Bridge; location from OpenStreetMap way 320663666",
         "simulated": true,
         "observedAt": "2023-06-07T16:30:00Z"
       },
