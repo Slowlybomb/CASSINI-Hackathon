@@ -132,6 +132,7 @@ export function SituationPanel(props: Props) {
                     )}
                   </span>
                   <ProvenanceChip provenance={provenanceOf(feature)} />
+                  {feature.estimated && feature.simulated && <ProvenanceChip provenance="Simulated" />}
                 </button>
               </li>
             ))}

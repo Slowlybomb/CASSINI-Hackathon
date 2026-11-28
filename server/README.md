@@ -34,6 +34,7 @@ It sends every Polygon or MultiPolygon feature whose `kind` is `flood` (or missi
 | `ALERT_CONTACTS`, `VONAGE_*` | Not set: SMS alerts are off. See *Alerts by SMS* below. |
 | `SAOL_WRITE_KEY` | Not set: changes are open. When set, POST, PATCH and DELETE need `Authorization: Bearer <key>` and otherwise get 401. `GET /health` reports `writeProtected`. |
 | `SAOL_KHERSON_DEMO` | `0`: set to `1` to enable the Kherson exercise controls on the dashboard. |
+| `SAOL_ESTIMATE_TOKEN` | Unset. Set a private token to enable publishing model results. |
 
 Settings can also go in `server/.env`, which isn't committed; `npm start` and `npm run import-floods` read it. Copy `.env.example` and make a key with `openssl rand -hex 16`. Give it only to the people who edit in the dashboard. The phone app only reads, so it doesn't need it.
 
@@ -57,6 +58,8 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `GET` / `PATCH` / `DELETE /floods/{id}` | As for refuges |
 | `GET /updates?since={revision}` | Changes after a revision, including deletions. Omit `since` for a full snapshot. |
 | `GET /events` | Server-sent events: `change` with `{ "revision" }` after every write |
+| `GET /estimates` | Current published model estimates as a GeoJSON FeatureCollection. |
+| `PUT /estimates/{model}/{region}` | Publish or clear one model layer. Requires `Authorization: Bearer <token>`. |
 | `POST /demo/kherson` | With `SAOL_KHERSON_DEMO=1`, publish the exercise stage from `{ "stage": "initial" \| "closure" \| "off" }`. Returns the selected stage. |
 
 Allowed values:
@@ -132,6 +135,12 @@ Start the server with `SAOL_KHERSON_DEMO=1 npm start`. In the dashboard’s **Si
 
 While enabled, `/updates` includes `demoStage`. A replay change also includes the current `scenario` FeatureCollection and `deleted.scenario` IDs to remove, including any superseded route. The exercise uses the shared historical fixture and keeps simulated points, routes, and closures separate from refuge and incident records entered through the dashboard. The archive flood outline retains its observation time and attribution.
 
+### Model estimates
+
+Use `ml/publish.py` to run inference and submit its output. The API accepts `flood-ensemble` and `fire-s2` for a lowercase region ID such as `kherson`. The request body supplies `geometry` (WGS84 Polygon, MultiPolygon or `null`), `source`, `observedAt` (the image acquisition in UTC), and a boolean `simulated`. Flood runs also supply `beforeObservedAt`. A null geometry clears a layer and sends its ID in `deleted.estimates`. A result older than the published acquisition returns HTTP 409. Use loopback or HTTPS when transmitting the publishing token.
+
+The response includes the revision and a GeoJSON `feature` or `null`. `/updates` sends changed estimates in the `estimates` FeatureCollection. Model and region determine a stable ID so an updated layer replaces its earlier geometry. The server sets `estimated: true` and Copernicus attribution on the output. Use `SAOL_ESTIMATE_TOKEN` for these requests and `SAOL_WRITE_KEY` for dashboard changes and alerts.
+
 ## Alerts by SMS
 
 The dashboard's **Send alert** button texts chosen team members. The server sends the messages through [Vonage](https://www.vonage.com/communications-apis/), so the credentials and the phone numbers never reach a browser.
@@ -170,7 +179,7 @@ src/
   advertise.ts   announces the server to phones with Bonjour
   import-floods.ts  loads flood outlines from a GeoJSON file
   http.ts        routes, request handling, event stream
-  store.ts       SQLite schema (version 2 adds flood areas), reads and writes, change tracking
+  store.ts       SQLite schema, reads and writes, change tracking
   geojson.ts     records → shared GeoJSON features
   validation.ts  request body checks
   types.ts       record types and allowed values

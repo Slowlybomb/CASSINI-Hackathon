@@ -1,0 +1,5 @@
+.env
+.venv/
+__pycache__/
+/satellite_images/*
+!/satellite_images/.gitkeep

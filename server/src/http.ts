@@ -3,11 +3,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createAlertService, InvalidAlert, maskNumber, type AlertService } from './alerts.ts';
 import { hasWriteKey, isWrite } from './auth.ts';
-import { collection, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
+import { collection, estimateFeatures, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
 import { loadKhersonDemo } from './kherson-demo.ts';
 import type { Store } from './store.ts';
+import { ESTIMATE_MODELS, type EstimateModel } from './types.ts';
 import {
-  floodAreaInput, floodAreaPatch, incidentInput, incidentPatch, InvalidInput, refugeInput, refugePatch,
+  estimateInput, floodAreaInput, floodAreaPatch, incidentInput, incidentPatch, InvalidInput, refugeInput, refugePatch,
 } from './validation.ts';
 
 const API = '/api/v1';
@@ -27,8 +28,10 @@ class HttpError extends Error {
 }
 
 export interface ApiOptions {
-  /** When set, adding, changing and deleting need `Authorization: Bearer <key>`. */
+  /** When set, POST, PATCH, DELETE and alert requests need the authority key. */
   writeKey?: string;
+  /** Separate bearer token for publishing model estimates. */
+  estimateToken?: string;
   /** SMS alerts. Without it, the alert endpoints report that alerts aren't set up. */
   alerts?: AlertService;
   /** Allow publishing the Kherson exercise stage (POST /demo/kherson). */
@@ -37,6 +40,7 @@ export interface ApiOptions {
 
 export function createApi(store: Store, options: ApiOptions = {}): Server {
   const writeKey = options.writeKey || undefined;
+  const estimateToken = options.estimateToken || undefined;
   const alerts = options.alerts ?? createAlertService([]);
   const khersonDemoEnabled = options.khersonDemo === true;
   if (!khersonDemoEnabled && store.khersonReplay().stage !== 'off') store.setKhersonStage('off');
@@ -77,6 +81,21 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       ok(floodAreaFeature(found(store.updateFloodArea(id, floodAreaPatch(await readJson(req))))))],
     ['DELETE', /^\/floods\/([\w-]+)$/, (_r, _u, [id]) => (store.deleteFloodArea(id) ? noContent() : notFound())],
 
+    ['GET', /^\/estimates$/, () => ok(collection(estimateFeatures(store.estimatesSince(0))))],
+    ['PUT', /^\/estimates\/([a-z0-9-]+)\/([a-z0-9][a-z0-9_-]{0,63})$/, async (req, _u, [model, regionId]) => {
+      if (!estimateToken) throw new HttpError(503, 'Estimate publishing is disabled');
+      if (!hasWriteKey(req, estimateToken)) {
+        throw new HttpError(401, 'Invalid estimate publishing token');
+      }
+      if (!(ESTIMATE_MODELS as readonly string[]).includes(model)) {
+        throw new HttpError(400, 'Unknown estimate model');
+      }
+      const selected = model as EstimateModel;
+      const estimate = store.publishEstimate(selected, regionId, estimateInput(await readJson(req), selected));
+      if (!estimate) throw new HttpError(409, 'A newer acquisition is already published for this model and region');
+      return ok({ revision: estimate.revision, feature: estimateFeatures([estimate])[0] ?? null });
+    }],
+
     ['POST', /^\/demo\/kherson$/, async (req) => {
       if (!khersonDemoEnabled) return notFound();
       const body = await readJson(req);
@@ -101,12 +120,14 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
         refuges: collection(changes.refuges.filter((r) => !r.deletedAt).map(refugeFeature)),
         incidents: collection(changes.incidents.filter((i) => !i.deletedAt).map(incidentFeature)),
         floods: collection(changes.floodAreas.filter((f) => !f.deletedAt).map(floodAreaFeature)),
+        estimates: collection(estimateFeatures(changes.estimates)),
         ...(khersonDemoEnabled ? { demoStage: replay.stage } : {}),
         ...(scenario ? { scenario: collection(scenario) } : {}),
         deleted: {
           refuges: changes.refuges.filter((r) => r.deletedAt).map((r) => r.id),
           incidents: changes.incidents.filter((i) => i.deletedAt).map((i) => i.id),
           floods: changes.floodAreas.filter((f) => f.deletedAt).map((f) => f.id),
+          estimates: changes.estimates.filter((e) => e.geometry === null).map((e) => e.id),
           ...(demo && scenario ? { scenario: demo.ids.filter((id) => !scenarioIds.has(id)) } : {}),
         },
       });
@@ -157,7 +178,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       const params = (route[1].exec(path) ?? []).slice(1);
       const reply = await route[2](request, url, params);
       if ('stream' in reply) return openStream(request, response);
-      if (path === '/updates') response.setHeader('Cache-Control', 'no-store');
+      if (path === '/updates' || path === '/estimates') response.setHeader('Cache-Control', 'no-store');
       send(response, reply.status, reply.body);
     } catch (error) {
       if (error instanceof InvalidInput || error instanceof InvalidAlert) return send(response, 400, { error: error.message });
@@ -228,7 +249,7 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 
 function setCors(response: ServerResponse): void {
   response.setHeader('Access-Control-Allow-Origin', '*');
-  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }
 

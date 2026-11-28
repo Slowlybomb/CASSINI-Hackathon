@@ -26,7 +26,12 @@ mkdirSync(dirname(dbPath), { recursive: true });
 const store = new Store(dbPath);
 const writeKey = process.env.SAOL_WRITE_KEY?.trim() || undefined;
 const alerts = alertServiceFromEnv(process.env);
-const server = createApi(store, { writeKey, alerts, khersonDemo: process.env.SAOL_KHERSON_DEMO === '1' });
+const server = createApi(store, {
+  writeKey,
+  alerts,
+  khersonDemo: process.env.SAOL_KHERSON_DEMO === '1',
+  estimateToken: process.env.SAOL_ESTIMATE_TOKEN?.trim(),
+});
 let stopAdvertising = () => {};
 
 server.listen(port, host, () => {

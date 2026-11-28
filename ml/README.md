@@ -1,6 +1,6 @@
 # SAOL machine learning: hazard detection from Earth observation
 
-This folder holds the AI side of SAOL: models that turn satellite images into hazard maps (burnt land, floodwater), which the routing then avoids. Every model was trained on real satellite data with official labels, plus synthetic variants, and was **tested only on a real disaster it never saw during training**.
+This folder holds SAOL's models for mapping burned land and floodwater from satellite images. The apps display the output as estimates for review. Every model was trained on real satellite data with official labels, plus synthetic variants, and was **tested only on a real disaster it never saw during training**.
 
 ## Models and scores on unseen real disasters
 
@@ -33,6 +33,19 @@ python ml/flood_ensemble.py before_6band.tif after_6band.tif myarea   # best flo
 - Inputs are 3-band 8-bit GeoTIFFs.
 - Outputs keep the input's georeference. The GeoJSON is in WGS84 and is ready for the map, the dashboard, or road closures in routing.
 - Each model is an `.onnx` file plus a `.json` model card that lists its classes, input format, normalisation, and test scores. PyTorch `.pt` versions are kept outside the repository because of their size.
+
+## Publish an estimate to SAOL
+
+Use Python 3.13 with the dependencies in `ml/requirements.txt`. Download `reflectance` imagery with the [Copernicus downloader](../satellite/README.md) or use six-band GeoTIFFs in the same band order. The models expect approximately 10 m pixels. Choose crop dimensions that match that scale. For flood detection, use an earlier baseline and a during- or after-event image of the same footprint. Keep the `_metadata.json` sidecars with downloader imagery. For other imagery, supply its UTC acquisition times with `--observed-at` and, for floods, `--before-observed-at`.
+
+Set `SAOL_ESTIMATE_TOKEN` to the same private value in the server and publisher terminals. Start the server from `server/` with `npm start`, then run from the project root:
+
+```sh
+python ml/publish.py flood-ensemble kherson path/to/after.tiff --before path/to/before.tiff
+python ml/publish.py fire-s2 kherson path/to/after.tiff
+```
+
+The publisher runs the ONNX models locally and sends georeferenced polygons to the [estimate API](../server/README.md#model-estimates). The server keeps the latest result for each model and region. A run with zero detections retains the previous layer by default. Review cloud cover and compare the scene footprints before using `--clear-on-empty`. Use `--simulated` for synthetic imagery. Clients mark the output **Estimate** and display its image date. The fire model maps burned ground. The API uses an 8 MB JSON body limit, so crop very large inputs before running inference.
 
 ## Risk prediction: where a fire or flood is most likely (`risk_models.py`)
 

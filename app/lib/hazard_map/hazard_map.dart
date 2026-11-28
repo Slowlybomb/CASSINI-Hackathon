@@ -92,7 +92,9 @@ class _HazardMapState extends State<HazardMap>
     // the user's position). Flood areas can cover the whole region, so they
     // are framed only when nothing else is known.
     final route = widget.activeRoute;
-    final places = widget.features.where((f) => f.kind != 'flood').toList();
+    final places = widget.features
+        .where((f) => f.kind != 'flood' && !f.estimated)
+        .toList();
     final focus = route != null
         ? [route]
         : places.isNotEmpty
@@ -678,8 +680,8 @@ class _HazardMapState extends State<HazardMap>
                     ),
                     child: Text(
                       feature.kind == 'start'
-                          ? 'Simulated start'
-                          : 'Simulated location',
+                          ? 'Starting point'
+                          : 'You are here',
                       style: const TextStyle(
                         color: Color(0xFFB9D4F0),
                         fontSize: 12,
@@ -1004,18 +1006,22 @@ class _HazardMapState extends State<HazardMap>
     ),
   );
 
-  Widget _legend(BuildContext context) {
-    final flood = widget.features.where((f) => f.kind == 'flood').firstOrNull;
-    if (flood == null) return const SizedBox.shrink();
-    final observed = flood.observedAt;
+  Widget _legend(BuildContext context, {bool estimates = false}) {
+    final feature = widget.features
+        .where(
+          (f) => estimates ? f.estimated : f.kind == 'flood' && !f.estimated,
+        )
+        .firstOrNull;
+    if (feature == null) return const SizedBox.shrink();
+    final observed = feature.observedAt;
     final when = observed == null
         ? ''
         : ' · ${MaterialLocalizations.of(context).formatShortDate(observed)}';
-    final label = flood.estimated
-        ? 'Flood estimate'
-        : flood.simulated == true
+    final label = feature.estimated
+        ? 'Model estimate'
+        : feature.simulated == true
         ? 'Simulated flood'
-        : flood.simulated == false
+        : feature.simulated == false
         ? 'Observed flood'
         : 'Flood area';
     return Padding(
@@ -1025,7 +1031,7 @@ class _HazardMapState extends State<HazardMap>
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: () => widget.onFeatureSelected(flood),
+          onTap: () => widget.onFeatureSelected(feature),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
@@ -1037,8 +1043,14 @@ class _HazardMapState extends State<HazardMap>
                     width: 14,
                     height: 10,
                     decoration: BoxDecoration(
-                      color: const Color(0x992265A4),
-                      border: Border.all(color: const Color(0xFF4D8FD1)),
+                      color: feature.estimated
+                          ? const Color(0x44C8A2FF)
+                          : const Color(0x992265A4),
+                      border: Border.all(
+                        color: feature.estimated
+                            ? const Color(0xFFC8A2FF)
+                            : const Color(0xFF4D8FD1),
+                      ),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -1057,9 +1069,17 @@ class _HazardMapState extends State<HazardMap>
   }
 
   Widget _credits(BuildContext context) {
+    final basemap = _showingSchematic ? null : _attribution(_mode);
+    // Skip a credit the basemap line already gives, e.g. OpenStreetMap.
+    bool alreadyCredited(String credit) =>
+        basemap?.contains(credit.replaceAll('©', '').trim().split(',').first) ??
+        false;
     final parts = [
-      if (!_showingSchematic) ?_attribution(_mode),
-      ...{for (final f in widget.features) ?f.attribution},
+      ?basemap,
+      ...{
+        for (final f in [...widget.features, ?widget.activeRoute])
+          ?f.attribution,
+      }.where((credit) => !alreadyCredited(credit)),
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
     return Container(
@@ -1150,11 +1170,24 @@ class _HazardMapState extends State<HazardMap>
       ),
       PolygonLayer(
         polygons: features
-            .where((f) => f.kind == 'flood')
+            .where((f) => f.kind == 'flood' && !f.estimated)
             .expand(_floodShapes)
             .toList(),
         color: const Color(0x662265A4),
         outlineColor: const Color(0xFF4D8FD1),
+      ),
+      PolygonLayer(
+        polygons: features
+            .where(
+              (f) =>
+                  f.estimated &&
+                  (f.geometryType == 'Polygon' ||
+                      f.geometryType == 'MultiPolygon'),
+            )
+            .expand(_floodShapes)
+            .toList(),
+        color: const Color(0x33C8A2FF),
+        outlineColor: const Color(0xFFC8A2FF),
       ),
       PolylineLayer(
         polylines: features
@@ -1344,7 +1377,11 @@ class _HazardMapState extends State<HazardMap>
                 alignment: Alignment.centerLeft,
                 child: Wrap(
                   spacing: 6,
-                  children: [_legend(context), _howItWorksChip(context)],
+                  children: [
+                    _legend(context),
+                    _legend(context, estimates: true),
+                    _howItWorksChip(context),
+                  ],
                 ),
               ),
             ],

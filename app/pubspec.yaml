@@ -27,4 +27,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/config/region.json
+    - assets/config/roads.json
     - assets/map_styles/satellite.json

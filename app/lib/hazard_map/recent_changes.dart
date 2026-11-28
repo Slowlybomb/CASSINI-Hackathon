@@ -42,6 +42,11 @@ class RecentChanges extends StatelessWidget {
             alwaysUse24HourFormat: true,
           );
           final (kind, icon, iconColor) = switch (feature.kind) {
+            _ when feature.estimated => (
+              'Estimate',
+              Icons.layers_outlined,
+              const Color(0xFFC8A2FF),
+            ),
             'refuge' => ('Refuge', Icons.home_rounded, const Color(0xFFF2F2F2)),
             'flood' => ('Flood area', Icons.water, const Color(0xFF8DB8E6)),
             _ => (

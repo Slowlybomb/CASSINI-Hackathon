@@ -6,7 +6,7 @@
 // parser needs to learn (see server/README.md).
 
 import type { Feature, FeatureCollection } from 'geojson';
-import type { FloodArea, Incident, IncidentType, Refuge } from './types.ts';
+import type { Estimate, FloodArea, Incident, IncidentType, Refuge } from './types.ts';
 
 const SOURCE = 'SAOL authority dashboard';
 
@@ -89,4 +89,34 @@ export function floodAreaFeature(flood: FloodArea): Feature {
 
 export function collection(features: Feature[]): FeatureCollection {
   return { type: 'FeatureCollection', features };
+}
+
+export function estimateFeatures(estimates: Estimate[]): Feature[] {
+  return estimates.flatMap((estimate): Feature[] => {
+    if (estimate.geometry === null) return [];
+    const flood = estimate.model === 'flood-ensemble';
+    const years = [...new Set([estimate.beforeObservedAt, estimate.observedAt]
+      .filter((time): time is string => time !== null).map((time) => time.slice(0, 4)))];
+    return [{
+      type: 'Feature',
+      id: estimate.id,
+      geometry: estimate.geometry,
+      properties: {
+        id: estimate.id,
+        kind: flood ? 'flood' : 'fire',
+        label: flood ? 'Estimated flooded land' : 'Estimated burned area',
+        model: estimate.model,
+        regionId: estimate.regionId,
+        source: estimate.source,
+        observedAt: estimate.observedAt,
+        updatedAt: estimate.updatedAt,
+        beforeObservedAt: estimate.beforeObservedAt,
+        revision: estimate.revision,
+        estimated: true,
+        simulated: estimate.simulated,
+        attribution: estimate.simulated ? null : `Contains modified Copernicus Sentinel data ${years.join(', ')}`,
+        ...(estimate.beforeObservedAt ? { description: `Baseline imagery ${estimate.beforeObservedAt}` } : {}),
+      },
+    }];
+  });
 }

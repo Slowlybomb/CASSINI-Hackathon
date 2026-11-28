@@ -14,7 +14,8 @@ void main() {
     expect(region.regionId, 'kherson');
     expect(region.basemapAttribution, contains('OpenStreetMap'));
     expect(region.satelliteAttribution, contains('Copernicus Sentinel'));
-    expect(region.simulatedLocation, isNull, reason: 'no fake position ships');
+    expect(region.simulatedLocation, (32.5818, 46.6172));
+    expect(region.simulatedLocationLabel, 'Korabel');
   });
 
   test('reads a simulated location when one is configured', () {

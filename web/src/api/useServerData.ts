@@ -12,6 +12,7 @@ export interface ServerData {
   refuges: Refuge[];
   incidents: Incident[];
   floods: ScenarioFeature[];
+  estimates: ScenarioFeature[];
   scenario: ScenarioFeature[];
   demoStage: KhersonStage | null;
   connection: ConnectionState;
@@ -39,7 +40,7 @@ export interface ServerData {
 
 export function useServerData(): ServerData {
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof api.loadSnapshot>>>({
-    refuges: [], incidents: [], floods: [], scenario: [], demoStage: null,
+    refuges: [], incidents: [], floods: [], estimates: [], scenario: [], demoStage: null,
   });
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [error, setError] = useState<string | null>(null);

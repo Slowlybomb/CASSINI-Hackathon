@@ -33,6 +33,7 @@ void showFeatureDetails(
   List<MapFeature> features, {
   required DateTime now,
   String? title,
+  ValueChanged<MapFeature>? onRoute,
 }) {
   showModalBottomSheet<void>(
     context: context,
@@ -58,7 +59,19 @@ void showFeatureDetails(
             for (final feature in features)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: _FeatureCard(feature: feature, now: now),
+                child: _FeatureCard(
+                  feature: feature,
+                  now: now,
+                  onRoute:
+                      onRoute == null ||
+                          feature.kind != 'refuge' ||
+                          (feature.status != null && feature.status != 'open')
+                      ? null
+                      : () {
+                          Navigator.of(context).pop();
+                          onRoute(feature);
+                        },
+                ),
               ),
           ],
         ),
@@ -68,13 +81,21 @@ void showFeatureDetails(
 }
 
 class _FeatureCard extends StatelessWidget {
-  const _FeatureCard({required this.feature, required this.now});
+  const _FeatureCard({required this.feature, required this.now, this.onRoute});
 
   final MapFeature feature;
+
+  /// Shows a safe route to this refuge. Null when routing is not offered.
+  final VoidCallback? onRoute;
   final DateTime now;
 
   (IconData, Color, String) get _kind => switch (feature.kind) {
     'flood' => (Icons.water, const Color(0xFF2265A4), 'Flood area'),
+    'fire' => (
+      Icons.local_fire_department,
+      const Color(0xFF654B8A),
+      'Burned area',
+    ),
     'closure' => (
       Icons.block_rounded,
       const Color(0xFFAE3327),
@@ -178,6 +199,8 @@ class _FeatureCard extends StatelessWidget {
                     _Chip(kindLabel),
                     if (provenance case (final label, final filled))
                       _Chip(label, filled: filled),
+                    if (feature.estimated && feature.simulated == true)
+                      const _Chip('Simulated'),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -189,6 +212,8 @@ class _FeatureCard extends StatelessWidget {
                   Icons.schedule,
                   observed == null
                       ? 'Time unavailable'
+                      : feature.estimated
+                      ? 'Imagery acquired ${formatUtc(context, observed)}'
                       : feature.kind == 'flood' &&
                             feature.simulated == false &&
                             !feature.estimated
@@ -208,6 +233,19 @@ class _FeatureCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text('Source', style: muted?.copyWith(fontSize: 11)),
                 Text(feature.source, style: muted),
+                if (onRoute != null) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(44),
+                      backgroundColor: const Color(0xFFF2F2F2),
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: onRoute,
+                    icon: const Icon(Icons.alt_route),
+                    label: const Text('Route here'),
+                  ),
+                ],
               ],
             ),
           ),

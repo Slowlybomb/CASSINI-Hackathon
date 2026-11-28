@@ -87,7 +87,7 @@ On the free plan, ngrok allows about 1 GB of traffic a month. Map tiles load dir
 | Published flood areas | The [SAOL server](../server/README.md) | Shown in the live dashboard and shared with phones. An imported copy of the bundled survey takes its place in the live view. |
 | Incidents and refuges | The [SAOL server](../server/README.md) | Entered by authorities; shared with phones |
 | Field reports | [`src/feed/stations.ts`](src/feed/stations.ts): three stations reporting every 10 incident minutes | **Simulated.** Delivery shows as "Simulated satellite relay" until Kinéis delivery is verified. |
-| AI estimates | `data/estimates/*.geojson` | None yet. See [data/estimates/README.md](data/estimates/README.md). |
+| AI estimates | Revisioned SAOL API and optional `data/estimates/*.geojson` | Live published results and optional historical replay files. [Publish a model estimate](../ml/README.md#publish-an-estimate-to-saol) |
 | Basemaps | The scenario's `basemapStyleUrl` and `satelliteStyleUrl` | As recorded in sources.md. |
 
 ## Code layout

@@ -6,9 +6,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { FloodArea, FloodAreaInput, Incident, IncidentInput, Refuge, RefugeInput } from './types.ts';
+import type { Estimate, EstimateInput, EstimateModel, FloodArea, FloodAreaInput, Incident, IncidentInput, Refuge, RefugeInput } from './types.ts';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const SCHEMA = `
   CREATE TABLE meta (
@@ -65,6 +65,23 @@ const FLOOD_AREAS = `
   CREATE INDEX flood_areas_revision ON flood_areas (revision);
 `;
 
+const ESTIMATES = `
+  CREATE TABLE estimates (
+    id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    region_id TEXT NOT NULL,
+    result TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX estimates_revision ON estimates (revision);
+`;
+
+interface EstimateRow {
+  id: string; model: EstimateModel; region_id: string; result: string;
+  revision: number; updated_at: string;
+}
+
 interface RefugeRow {
   id: string; name: string; lon: number; lat: number; capacity: number | null; status: string;
   created_at: string; updated_at: string; deleted_at: string | null; revision: number;
@@ -86,6 +103,7 @@ export interface Changes {
   refuges: Refuge[];    // includes deleted records, with deletedAt set
   incidents: Incident[];
   floodAreas: FloodArea[];
+  estimates: Estimate[];
 }
 
 const KHERSON_STAGES = ['off', 'initial', 'closure'] as const;
@@ -126,6 +144,31 @@ export class Store {
         ('kherson_stage', ?), ('kherson_revision', ?)
       `).run(KHERSON_STAGES.indexOf(stage), revision);
     });
+  }
+
+  /** Replace one model layer and notify clients. Null means a newer layer already exists. */
+  publishEstimate(model: EstimateModel, regionId: string, input: EstimateInput): Estimate | null {
+    const id = `estimate:${model}:${regionId}`;
+    const select = this.db.prepare('SELECT * FROM estimates WHERE id = ?');
+    const previous = select.get(id) as unknown as EstimateRow | undefined;
+    const result = JSON.stringify(input);
+    if (previous) {
+      const current = toEstimate(previous);
+      if (current.observedAt > input.observedAt) return null;
+      if (previous.result === result) return current;
+    }
+    this.write((revision, now) => {
+      this.db.prepare(`INSERT INTO estimates (id, model, region_id, result, revision, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+        result = excluded.result, revision = excluded.revision, updated_at = excluded.updated_at
+      `).run(id, model, regionId, result, revision, now);
+    });
+    return toEstimate(select.get(id) as unknown as EstimateRow);
+  }
+
+  estimatesSince(since: number): Estimate[] {
+    return (this.db.prepare('SELECT * FROM estimates WHERE revision > ? ORDER BY revision').all(since) as unknown as EstimateRow[])
+      .map(toEstimate);
   }
 
   // -------------------------------------------------------------------------
@@ -296,6 +339,7 @@ export class Store {
       refuges: refuges.map(toRefuge),
       incidents: incidents.map(toIncident),
       floodAreas: floodAreas.map(toFloodArea),
+      estimates: this.estimatesSince(since),
     };
   }
 
@@ -325,10 +369,22 @@ export class Store {
     this.db.exec('BEGIN');
     if (version === 0) this.db.exec(SCHEMA);
     // Version 1 databases keep their refuges and incidents and gain flood areas.
-    this.db.exec(FLOOD_AREAS);
+    if (version < 2) this.db.exec(FLOOD_AREAS);
+    this.db.exec(ESTIMATES);
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     this.db.exec('COMMIT');
   }
+}
+
+function toEstimate(row: EstimateRow): Estimate {
+  return {
+    ...JSON.parse(row.result) as EstimateInput,
+    id: row.id,
+    model: row.model,
+    regionId: row.region_id,
+    updatedAt: row.updated_at,
+    revision: row.revision,
+  };
 }
 
 function toRefuge(row: RefugeRow): Refuge {
