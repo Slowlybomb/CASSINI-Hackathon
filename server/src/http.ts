@@ -1,6 +1,7 @@
 // The HTTP API. See server/README.md for the endpoints.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { hasWriteKey, isWrite } from './auth.ts';
 import { collection, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
 import type { Store } from './store.ts';
 import {
@@ -23,7 +24,13 @@ class HttpError extends Error {
   }
 }
 
-export function createApi(store: Store): Server {
+export interface ApiOptions {
+  /** When set, adding, changing and deleting need `Authorization: Bearer <key>`. */
+  writeKey?: string;
+}
+
+export function createApi(store: Store, options: ApiOptions = {}): Server {
+  const writeKey = options.writeKey || undefined;
   const streams = new Set<ServerResponse>();
   store.onChange = (revision) => {
     for (const response of streams) response.write(`event: change\ndata: ${JSON.stringify({ revision })}\n\n`);
@@ -34,7 +41,7 @@ export function createApi(store: Store): Server {
   // -------------------------------------------------------------------------
 
   const routes: [string, RegExp, Handler][] = [
-    ['GET', /^\/health$/, () => ok({ ok: true, revision: store.revision() })],
+    ['GET', /^\/health$/, () => ok({ ok: true, revision: store.revision(), writeProtected: writeKey !== undefined })],
 
     // Refuges
     ['GET', /^\/refuges$/, () => ok(collection(store.listRefuges().map(refugeFeature)))],
@@ -100,6 +107,10 @@ export function createApi(store: Store): Server {
       return matching.length > 0
         ? send(response, 405, { error: `Use ${matching.map(([m]) => m).join(' or ')}` })
         : send(response, 404, { error: 'Not found' });
+    }
+
+    if (isWrite(request.method) && !hasWriteKey(request, writeKey)) {
+      return send(response, 401, { error: 'Authority key required' });
     }
 
     try {
@@ -178,7 +189,7 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 function setCors(response: ServerResponse): void {
   response.setHeader('Access-Control-Allow-Origin', '*');
   response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }
 
 function send(response: ServerResponse, status: number, body?: unknown): void {

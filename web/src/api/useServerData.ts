@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ScenarioFeature } from '../data/types';
+import { clearAuthorityKey, getAuthorityKey, setAuthorityKey } from './authorityKey';
 import * as api from './client';
 import type { Incident, IncidentFields, Refuge, RefugeFields } from './types';
 
@@ -14,6 +15,16 @@ export interface ServerData {
   connection: ConnectionState;
   /** The last failed save or load, shown to the user. Cleared on the next success. */
   error: string | null;
+  /** The server needs the authority key for changes and none is entered. */
+  locked: boolean;
+  /** Whether the "Authority key" dialog is open. */
+  keyPromptOpen: boolean;
+  openKeyPrompt(): void;
+  closeKeyPrompt(): void;
+  /** Stores the key for this tab and unlocks editing. */
+  enterKey(key: string): void;
+  /** Forgets the key. */
+  forgetKey(): void;
   createRefuge(fields: RefugeFields): Promise<Refuge | null>;
   updateRefuge(id: string, changes: Partial<RefugeFields>): Promise<void>;
   deleteRefuge(id: string): Promise<void>;
@@ -27,6 +38,9 @@ export function useServerData(): ServerData {
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof api.loadSnapshot>>>({ refuges: [], incidents: [], floods: [] });
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [error, setError] = useState<string | null>(null);
+  const [writeProtected, setWriteProtected] = useState(false);
+  const [hasKey, setHasKey] = useState(() => getAuthorityKey() !== null);
+  const [keyPromptOpen, setKeyPromptOpen] = useState(false);
   const latestRequest = useRef(0);
 
   const reload = useCallback(async () => {
@@ -46,6 +60,7 @@ export function useServerData(): ServerData {
   // Load once, then reload on every change the server announces.
   useEffect(() => {
     void reload();
+    api.isWriteProtected().then(setWriteProtected, () => {});
     const events = new EventSource(`${api.API_BASE}/events`);
     events.addEventListener('hello', () => void reload());
     events.addEventListener('change', () => void reload());
@@ -64,7 +79,16 @@ export function useServerData(): ServerData {
       await reload();
       return result;
     } catch (e) {
-      setError(message(e));
+      if (e instanceof api.KeyRequiredError) {
+        // Missing or wrong key: forget it and ask again.
+        clearAuthorityKey();
+        setHasKey(false);
+        setWriteProtected(true);
+        setKeyPromptOpen(true);
+        setError('Enter the authority key, then save again.');
+      } else {
+        setError(message(e));
+      }
       return null;
     }
   };
@@ -73,6 +97,20 @@ export function useServerData(): ServerData {
     ...snapshot,
     connection,
     error,
+    locked: writeProtected && !hasKey,
+    keyPromptOpen,
+    openKeyPrompt: () => setKeyPromptOpen(true),
+    closeKeyPrompt: () => setKeyPromptOpen(false),
+    enterKey: (key) => {
+      setAuthorityKey(key);
+      setHasKey(true);
+      setKeyPromptOpen(false);
+      setError(null);
+    },
+    forgetKey: () => {
+      clearAuthorityKey();
+      setHasKey(false);
+    },
     createRefuge: (fields) => save(() => api.createRefuge(fields)),
     updateRefuge: async (id, changes) => { await save(() => api.updateRefuge(id, changes)); },
     deleteRefuge: async (id) => { await save(() => api.deleteRefuge(id)); },

@@ -4,7 +4,7 @@ The API and database behind SAOL. Authorities create and update **refuges** and 
 
 - Node.js 24 or later runs the TypeScript files directly. There's no build step and no runtime dependencies.
 - The data is stored in SQLite, in `data/saol.db` (not committed).
-- **No authentication yet.** Anyone who can reach the server can change data. Only run it on a network you trust.
+- **Authority key for changes.** Reading is open. Adding, changing and deleting need the key in `SAOL_WRITE_KEY` (see below). Without a key set, anyone who can reach the server can change data, so set one before any public address such as ngrok.
 
 ## Run it
 
@@ -31,6 +31,9 @@ It sends every Polygon or MultiPolygon feature whose `kind` is `flood` (or missi
 | `HOST` | `0.0.0.0` (all network interfaces) |
 | `DB_PATH` | `server/data/saol.db` |
 | `ADVERTISE` | `1`: announce the server to phones with Bonjour (`dns-sd` on macOS, `avahi-publish` on Linux). `0` turns it off. |
+| `SAOL_WRITE_KEY` | Not set: changes are open. When set, POST, PATCH and DELETE need `Authorization: Bearer <key>` and otherwise get 401. `GET /health` reports `writeProtected`. |
+
+Settings can also go in `server/.env`, which isn't committed; `npm start` and `npm run import-floods` read it. Copy `.env.example` and make a key with `openssl rand -hex 16`. Give it only to the people who edit in the dashboard. The phone app only reads, so it doesn't need it.
 
 ## API
 
@@ -62,7 +65,7 @@ Allowed values:
 - `geometry`: a GeoJSON `Point`, `LineString` (2 or more positions) or `Polygon` (one closed ring of 3 or more corners).
 - Flood area `geometry`: a `Polygon` (outer ring and optional holes) or a `MultiPolygon`. Request bodies may be up to 8 MB, for detailed outlines.
 
-Errors come back as `{ "error": "message" }` with HTTP 400, 404, 405 or 413.
+Errors come back as `{ "error": "message" }` with HTTP 400, 401 (authority key missing or wrong), 404, 405 or 413.
 
 ### Features sent to phones
 
@@ -125,6 +128,7 @@ The dashboard reads a full snapshot of refuges, incidents, and flood areas from 
 ```
 src/
   main.ts        starts the server
+  auth.ts        the authority key for changes
   advertise.ts   announces the server to phones with Bonjour
   import-floods.ts  loads flood outlines from a GeoJSON file
   http.ts        routes, request handling, event stream

@@ -107,7 +107,7 @@ The CASSINI Hackathon tools page lists the following resources for participants.
 | ESA APEx Algorithm Catalogue | Find ready-to-use Earth observation algorithms. |
 | CASSINI GitHub repository | Review code shared by previous hackathon participants. |
 
-The [emergency management dashboard](web/README.md) for authorities is a React and TypeScript web app. It shows the observed flood and a simulated feed of field reports, and authorities use it to record incidents and refuges. The [SAOL server](server/README.md), Node.js and SQLite, stores those and serves them to the phone app. The civilian iPhone app uses Flutter and MapLibre. It syncs refuges and incidents from the server, is told about changes instantly while online, and keeps the last data and saved maps available offline. See the [mobile app workspace](app/README.md) for setup and its implementation plan.
+The [emergency management dashboard](web/README.md) for authorities is a React and TypeScript web app. It shows the observed flood and a simulated feed of field reports, and authorities use it to record incidents and refuges. The [SAOL server](server/README.md), Node.js and SQLite, stores those and serves them to the phone app. To present over the internet, see [Presenting over ngrok](web/README.md#presenting-over-ngrok). The civilian iPhone app uses Flutter and MapLibre. It syncs refuges and incidents from the server, is told about changes instantly while online, and keeps the last data and saved maps available offline. See the [mobile app workspace](app/README.md) for setup and its implementation plan.
 
 ## Scope and limitations
 

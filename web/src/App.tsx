@@ -18,6 +18,7 @@ import { AlertToast } from './panels/AlertToast';
 import { CreditLine } from './panels/CreditLine';
 import { DetailsPanel } from './panels/DetailsPanel';
 import { DrawingBar } from './panels/DrawingBar';
+import { KeyPrompt } from './panels/KeyPrompt';
 import { FieldReports } from './panels/FieldReports';
 import { SituationPanel } from './panels/SituationPanel';
 import { TopBar } from './panels/TopBar';
@@ -143,7 +144,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
       floodCredits.add(scenario.manifest.dataAttribution);
     }
   }
-  const editable = server.connection === 'online';
+  const editable = server.connection === 'online' && !server.locked;
 
   return (
     <div className={`dashboard${reportsOpen ? ' has-field-reports' : ''}${situationOpen ? ' has-situation-panel' : ''}`}>
@@ -187,12 +188,14 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         refuges={server.refuges}
         incidents={server.incidents}
         connection={server.connection}
+        locked={server.locked}
         selection={selection}
         estimatesConfigured={estimatesConfigured}
         drawing={draft !== null}
         onSelect={select}
         onAddRefuge={() => startDraft({ kind: 'refuge', position: null })}
         onAddIncident={(shape: Shape) => startDraft({ kind: 'incident', shape, points: [], done: false })}
+        onUnlock={server.openKeyPrompt}
       />
       <FieldReports
         reports={situation.reports}
@@ -225,6 +228,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
           <button className="button-quiet details-close-inline" aria-label="Dismiss" onClick={basemapError ? () => setBasemapError(null) : server.clearError}>×</button>
         </div>
       )}
+      {server.keyPromptOpen && <KeyPrompt onSubmit={server.enterKey} onCancel={server.closeKeyPrompt} />}
       <CreditLine basemap={basemap?.attribution} data={[...floodCredits].join(' · ')} />
     </div>
   );

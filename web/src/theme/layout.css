@@ -937,3 +937,47 @@ button:disabled {
 .editor label.label-top span {
   padding-top: 8px;
 }
+
+/* ---------------------------------------------------------------- Authority key */
+
+.lock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 14px 0;
+}
+
+.key-prompt-backdrop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 10;
+}
+
+.key-prompt {
+  width: min(380px, calc(100% - 32px));
+  padding: 18px;
+  background: var(--surface-solid);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius);
+}
+
+.key-prompt h2 {
+  margin: 0 0 6px;
+  font-size: var(--size-heading);
+}
+
+.key-prompt input {
+  width: 100%;
+  min-height: var(--touch);
+  margin-top: 10px;
+  padding: 0 10px;
+  background: var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  font: inherit;
+}

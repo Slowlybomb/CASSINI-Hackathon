@@ -4,6 +4,9 @@
 //   PORT=9000 npm start           another port
 //   DB_PATH=/tmp/x.db npm start   another database file
 //   ADVERTISE=0 npm start         don't announce the server to phones on the network
+//
+// Settings can also go in server/.env (not committed). Set SAOL_WRITE_KEY there
+// before putting the server on a public address such as ngrok.
 
 import { mkdirSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
@@ -20,7 +23,8 @@ const dbPath = resolve(process.env.DB_PATH ?? `${here}/../data/saol.db`);
 
 mkdirSync(dirname(dbPath), { recursive: true });
 const store = new Store(dbPath);
-const server = createApi(store);
+const writeKey = process.env.SAOL_WRITE_KEY?.trim() || undefined;
+const server = createApi(store, { writeKey });
 let stopAdvertising = () => {};
 
 server.listen(port, host, () => {
@@ -29,6 +33,9 @@ server.listen(port, host, () => {
   for (const address of lanAddresses()) {
     console.log(`  Phones on Wi-Fi: http://${address}:${port}/api/v1/health`);
   }
+  console.log(writeKey
+    ? '  Editing needs the authority key (SAOL_WRITE_KEY).'
+    : '  WARNING: no SAOL_WRITE_KEY set, so anyone who can reach this server can change data.');
   stopAdvertising = advertise(port);
 });
 

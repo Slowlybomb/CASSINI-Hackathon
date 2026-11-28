@@ -41,7 +41,11 @@ for (const feature of floods) {
   };
   const response = await fetch(`${server.replace(/\/+$/, '')}/api/v1/floods`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      // The authority key, if the server needs one (SAOL_WRITE_KEY in server/.env).
+      ...(process.env.SAOL_WRITE_KEY ? { Authorization: `Bearer ${process.env.SAOL_WRITE_KEY.trim()}` } : {}),
+    },
     body: JSON.stringify(body),
   });
   const reply = (await response.json()) as Json;
