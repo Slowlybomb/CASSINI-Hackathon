@@ -31,6 +31,7 @@ It sends every Polygon or MultiPolygon feature whose `kind` is `flood` (or missi
 | `HOST` | `0.0.0.0` (all network interfaces) |
 | `DB_PATH` | `server/data/saol.db` |
 | `ADVERTISE` | `1`: announce the server to phones with Bonjour (`dns-sd` on macOS, `avahi-publish` on Linux). `0` turns it off. |
+| `ALERT_CONTACTS`, `VONAGE_*` | Not set: SMS and calls are off. See *Alerts by SMS and phone* below. |
 | `SAOL_WRITE_KEY` | Not set: changes are open. When set, POST, PATCH and DELETE need `Authorization: Bearer <key>` and otherwise get 401. `GET /health` reports `writeProtected`. |
 
 Settings can also go in `server/.env`, which isn't committed; `npm start` and `npm run import-floods` read it. Copy `.env.example` and make a key with `openssl rand -hex 16`. Give it only to the people who edit in the dashboard. The phone app only reads, so it doesn't need it.
@@ -123,12 +124,47 @@ Polling `updates` whenever the phone has a connection is enough. While online, a
 
 The dashboard reads a full snapshot of refuges, incidents, and flood areas from `GET /updates` when it connects or receives an event. Snapshot responses use `Cache-Control: no-store` so each refresh reads the current server state.
 
+## Alerts by SMS and phone
+
+The dashboard's **Send alert** button texts or calls chosen team members. The server sends them through [Vonage](https://www.vonage.com/communications-apis/), so the credentials and the phone numbers never reach a browser.
+
+| Setting | Meaning |
+| --- | --- |
+| `ALERT_CONTACTS` | Who can be alerted: `Name=+number` pairs separated by commas, e.g. `Emin=+35387…,Gleb=+35385…` |
+
+**Vonage** (`src/senders/vonage.ts`):
+- **Free trial:** your own text is allowed, but only to its verified test numbers, and "[FREE SMS DEMO, TEST MESSAGE]" is added to each SMS until you top up.
+- **SMS:**
+  - `VONAGE_API_KEY` and `VONAGE_API_SECRET`: from the dashboard home page at dashboard.nexmo.com.
+  - `VONAGE_SMS_FROM`: the sender name, `SAOL` by default.
+  - Add each recipient under **Numbers → Test numbers**; a PIN goes to the phone.
+- **Calls** (optional):
+  1. Create an application under **Applications** with **Voice** turned on, and generate a key pair.
+  2. Save the private key as `server/vonage-private.key`. Git ignores `*.key`.
+  3. Set `VONAGE_APPLICATION_ID`, `VONAGE_PRIVATE_KEY_PATH` and `VONAGE_VOICE_FROM`, which is a Vonage number linked to the application.
+  4. Without these, the dashboard only offers SMS.
+
+Restart the server after changing settings; on start it says whether SMS and calls are on.
+
+| Method and path | Does |
+| --- | --- |
+| `GET /alerts` | `{ "configured", "provider", "channels": ["sms", "call"], "contacts": [{ "id": "gleb", "name": "Gleb", "number": "+353 •••• 0199" }] }`. Numbers are masked. |
+| `POST /alerts` | `{ "channel": "sms" \| "call", "contactIds": ["gleb"], "message": "…" }` → `{ "results": [{ "contactId", "name", "ok", "error"? }] }` |
+
+- **Key:** both endpoints need the authority key, reading included, because alerts cost money and reveal who's on the team.
+- **Message length:** an SMS is at most 320 characters. A call reads the message aloud twice, up to 600 characters.
+- **Errors:** each recipient succeeds or fails on its own. The answer is 200 if any succeeded, 502 if all failed, with Vonage's reason per recipient.
+
+SMS and calls need the mobile phone network. They suit alerting known responders while the network is up, not public warnings: public warnings in the EU go out through cell broadcast (EU-Alert).
+
 ## Code layout
 
 ```
 src/
   main.ts        starts the server
   auth.ts        the authority key for changes
+  alerts.ts      alerts by SMS and phone call: contacts, checks, provider choice
+  senders/       vonage.ts: sends SMS and places calls
   advertise.ts   announces the server to phones with Bonjour
   import-floods.ts  loads flood outlines from a GeoJSON file
   http.ts        routes, request handling, event stream

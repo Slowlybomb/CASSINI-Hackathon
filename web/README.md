@@ -35,6 +35,15 @@ The simulated field feed runs on the incident's own timeline (7 June 2023, one i
 
 Times are in UTC.
 
+### Sending alerts
+
+**Send alert** in the left panel texts or calls team members through the SAOL server:
+1. Choose recipients and **SMS** or **Phone call**.
+2. Edit the message. It's pre-filled from the selected incident or refuge.
+3. Send. The dialog shows whether it reached each person.
+
+It needs the authority key, and Vonage set up on the server: see [server/README.md](../server/README.md#alerts-by-sms-and-phone). **Phone call** is only offered when the provider can place calls.
+
 ### Adding incidents and refuges
 
 - **Incident:** **Add incident**, then choose **Point**, **Road / line** or **Area**.
@@ -85,6 +94,7 @@ On the free plan, ngrok allows about 1 GB of traffic a month. Map tiles load dir
 
 ```
 src/
+  alerts/    the Send alert dialog and its message text
   api/       SAOL server client: records, requests, live updates
   data/      scenario parsing and validation, event model, formatting
   editing/   drafts: refuges being placed and incidents being drawn

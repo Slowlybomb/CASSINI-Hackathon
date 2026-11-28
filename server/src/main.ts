@@ -13,6 +13,7 @@ import { networkInterfaces } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { advertise } from './advertise.ts';
+import { alertServiceFromEnv } from './alerts.ts';
 import { createApi } from './http.ts';
 import { Store } from './store.ts';
 
@@ -24,7 +25,8 @@ const dbPath = resolve(process.env.DB_PATH ?? `${here}/../data/saol.db`);
 mkdirSync(dirname(dbPath), { recursive: true });
 const store = new Store(dbPath);
 const writeKey = process.env.SAOL_WRITE_KEY?.trim() || undefined;
-const server = createApi(store, { writeKey });
+const alerts = alertServiceFromEnv(process.env, resolve(here, '..'));
+const server = createApi(store, { writeKey, alerts });
 let stopAdvertising = () => {};
 
 server.listen(port, host, () => {
@@ -36,6 +38,10 @@ server.listen(port, host, () => {
   console.log(writeKey
     ? '  Editing needs the authority key (SAOL_WRITE_KEY).'
     : '  WARNING: no SAOL_WRITE_KEY set, so anyone who can reach this server can change data.');
+  console.log(alerts.configured
+    ? `  Alerts via ${alerts.provider} (${alerts.channels.join(' and ')}) to: ${alerts.contacts.map((c) => c.name).join(', ')}.`
+    : '  SMS and calls are off (set VONAGE_API_KEY, VONAGE_API_SECRET and ALERT_CONTACTS in server/.env).');
+  if (alerts.configured && !writeKey) console.log('  WARNING: alerts cost money and anyone can send them until SAOL_WRITE_KEY is set.');
   stopAdvertising = advertise(port);
 });
 

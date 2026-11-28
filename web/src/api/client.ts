@@ -77,6 +77,58 @@ export async function deleteIncident(id: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Alerts by SMS and phone call (need the authority key)
+// ---------------------------------------------------------------------------
+
+export type AlertChannel = 'sms' | 'call';
+
+export interface AlertContact {
+  id: string;
+  name: string;
+  /** Masked by the server, e.g. "+353 •••• 0199". */
+  number: string;
+}
+
+export interface AlertResult {
+  contactId: string;
+  name: string;
+  ok: boolean;
+  error?: string;
+}
+
+export interface AlertSetup {
+  configured: boolean;
+  /** e.g. "Vonage"; null when alerts are off. */
+  provider: string | null;
+  /** What the provider can do: SMS, calls, or both. */
+  channels: AlertChannel[];
+  contacts: AlertContact[];
+}
+
+export async function listAlertContacts(): Promise<AlertSetup> {
+  return request('GET', '/alerts', undefined, true);
+}
+
+/** Sends to each contact. Resolves with a result per contact, even when some fail. */
+export async function sendAlert(channel: AlertChannel, contactIds: string[], message: string): Promise<AlertResult[]> {
+  try {
+    return (await request<{ results: AlertResult[] }>('POST', '/alerts', { channel, contactIds, message })).results;
+  } catch (error) {
+    // 502: every recipient failed; the body still lists why.
+    if (error instanceof AlertsFailed) return error.results;
+    throw error;
+  }
+}
+
+class AlertsFailed extends ApiError {
+  readonly results: AlertResult[];
+  constructor(results: AlertResult[]) {
+    super(502, 'No alert could be sent');
+    this.results = results;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Conversion from the shared feature format
 // ---------------------------------------------------------------------------
 
@@ -111,10 +163,11 @@ export function incidentFrom(feature: Feature): Incident {
 // HTTP
 // ---------------------------------------------------------------------------
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** `withKey` sends the authority key on a read too (alerts need it). */
+async function request<T>(method: string, path: string, body?: unknown, withKey = false): Promise<T> {
   let response: Response;
   try {
-    const key = method === 'GET' ? null : getAuthorityKey();
+    const key = method === 'GET' && !withKey ? null : getAuthorityKey();
     response = await fetch(`${API_BASE}${path}`, {
       method,
       headers: {
@@ -129,7 +182,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw new ApiError(0, 'Cannot reach the SAOL server. Is it running (cd server && npm start)?');
   }
   const text = await response.text();
-  let json: { error?: string } | null = null;
+  let json: { error?: string; results?: AlertResult[] } | null = null;
   try {
     json = text ? JSON.parse(text) : null;
   } catch {
@@ -137,6 +190,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     if (response.ok) throw new ApiError(response.status, 'The server sent something the dashboard cannot read');
   }
   if (response.status === 401) throw new KeyRequiredError(json?.error ?? 'Authority key required');
+  if (response.status === 502 && json?.results) throw new AlertsFailed(json.results);
   if (!response.ok) throw new ApiError(response.status, json?.error ?? `Server answered ${response.status}`);
   return json as T;
 }

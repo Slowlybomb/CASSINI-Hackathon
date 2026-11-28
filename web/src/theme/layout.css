@@ -981,3 +981,50 @@ button:disabled {
   border-radius: 8px;
   font: inherit;
 }
+
+/* ---------------------------------------------------------------- Alerts */
+
+.alert-dialog {
+  width: min(440px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.alert-recipients {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.checkbox-row {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.alert-message {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.alert-message textarea {
+  min-height: 80px;
+  padding: 8px 10px;
+  background: var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}
+
+.alert-results {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  line-height: 1.8;
+}

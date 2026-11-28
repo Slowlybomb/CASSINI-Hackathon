@@ -30,6 +30,7 @@ interface Props {
   onAddRefuge(): void;
   onAddIncident(shape: Shape): void;
   onUnlock(): void;
+  onSendAlert(): void;
 }
 
 const SHAPES: Shape[] = ['Point', 'LineString', 'Polygon'];
@@ -70,6 +71,10 @@ export function SituationPanel(props: Props) {
       <p className={`connection connection-${connection}`}>
         <span className="connection-dot" aria-hidden="true" />
         {connection === 'online' ? 'Connected to SAOL server' : connection === 'connecting' ? 'Connecting to SAOL server…' : 'SAOL server unreachable · refuges and incidents can’t be changed'}
+      </p>
+      <p className="lock-row">
+        <span className="muted small">SMS and calls to the team</span>
+        <button className="button-quiet button-small-inline" disabled={connection !== 'online'} onClick={props.onSendAlert}>Send alert</button>
       </p>
       {connection === 'online' && props.locked && (
         <p className="lock-row">

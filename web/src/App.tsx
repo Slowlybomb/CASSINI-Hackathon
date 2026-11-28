@@ -19,6 +19,8 @@ import { CreditLine } from './panels/CreditLine';
 import { DetailsPanel } from './panels/DetailsPanel';
 import { DrawingBar } from './panels/DrawingBar';
 import { KeyPrompt } from './panels/KeyPrompt';
+import { AlertDialog } from './alerts/AlertDialog';
+import { messageAbout } from './alerts/alertMessage';
 import { FieldReports } from './panels/FieldReports';
 import { SituationPanel } from './panels/SituationPanel';
 import { TopBar } from './panels/TopBar';
@@ -103,6 +105,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reportsOpen, setReportsOpen] = useState(false);
   const [situationOpen, setSituationOpen] = useState(false);
+  const [alertOpen, setAlertOpen] = useState(false);
 
   const focusScenario = () => setFocus({ type: 'area', bounds: scenario.manifest.bounds });
 
@@ -196,6 +199,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         onAddRefuge={() => startDraft({ kind: 'refuge', position: null })}
         onAddIncident={(shape: Shape) => startDraft({ kind: 'incident', shape, points: [], done: false })}
         onUnlock={server.openKeyPrompt}
+        onSendAlert={() => setAlertOpen(true)}
       />
       <FieldReports
         reports={situation.reports}
@@ -227,6 +231,19 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
           <span>{basemapError ?? server.error}</span>
           <button className="button-quiet details-close-inline" aria-label="Dismiss" onClick={basemapError ? () => setBasemapError(null) : server.clearError}>×</button>
         </div>
+      )}
+      {alertOpen && (
+        <AlertDialog
+          // Re-open when the key is entered, so the contacts load with it.
+          key={String(server.locked)}
+          initialMessage={messageAbout(
+            selection?.type === 'incident' ? server.incidents.find((i) => i.id === selection.id) ?? null
+              : selection?.type === 'refuge' ? server.refuges.find((r) => r.id === selection.id) ?? null
+                : null,
+          )}
+          onNeedKey={server.openKeyPrompt}
+          onClose={() => setAlertOpen(false)}
+        />
       )}
       {server.keyPromptOpen && <KeyPrompt onSubmit={server.enterKey} onCancel={server.closeKeyPrompt} />}
       <CreditLine basemap={basemap?.attribution} data={[...floodCredits].join(' · ')} />
