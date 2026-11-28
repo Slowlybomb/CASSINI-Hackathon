@@ -20,7 +20,7 @@ To view the scenario in a browser without building the app, use the [scenario pr
 
 1. **Open SAOL on Wi-Fi.** The initial route crosses the Pankrativskyi Bridge. Switch between **Map** and **Satellite** to see the same route and flood layer over different basemaps.
 2. **Tap Download** in the top panel. The app saves both basemaps for the configured Kherson area and zoom range. Wait for **Offline maps ready** before disconnecting.
-3. **Tap Replay flood update.** The simulated bridge closure appears, the route changes to the prepared detour, and the stage timestamp advances from **14:00 to 16:30 UTC on 7 June 2023**. Both prepared routes avoid the observed flood footprint. The simulated bridge closure is the reason for the detour.
+3. **Tap Replay, or 16:30 on the timeline.** The simulated bridge closure appears and pulses, a hazard report banner shows, the route changes to the prepared detour, and the stage timestamp advances from **14:00 to 16:30 UTC on 7 June 2023**. Both prepared routes avoid the observed flood footprint. The simulated bridge closure is the reason for the detour.
 4. **Turn on airplane mode and switch Wi-Fi off.** Force-close SAOL from the app switcher and reopen it from the Home Screen. Check that the detour, closure, refuge, and timestamp persist. Switch between the saved basemaps to check both downloads.
 5. **Tap Reset** to bring back the initial route and timestamp. The downloaded maps stay on the phone.
 

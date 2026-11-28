@@ -82,7 +82,7 @@ Use these to check the app against the bundled files. Times are in UTC; Kherson 
 | Path | From the starting point on Zabalkivska Street, east along Robocha Street, **over the Pankrativskyi Bridge**, to the refuge at Svobody Square | Same start and refuge, via Traktorna Street. It passes no closer than about 90 m to the bridge |
 | Closure | Not shown | **Simulated closure** on the Pankrativskyi Bridge, on the line of the initial route |
 | Stage time | 7 June 2023, 14:00 UTC | 7 June 2023, 16:30 UTC |
-| Route note | — | "Detour avoids the simulated bridge closure." |
+| Route note | "2.6 km · ~33 min walk" | "2.7 km · ~34 min walk · +90 m to avoid the closure", and a **New hazard report** banner for about seven seconds |
 
 The refuge, starting point and flood footprint are the same in both stages.
 
