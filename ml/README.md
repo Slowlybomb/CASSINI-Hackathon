@@ -8,12 +8,14 @@ This folder holds the AI side of SAOL: models that turn satellite images into ha
 | --- | --- | --- | --- | --- | --- |
 | `fire_s2` | `models/` ✅ | burnt area | Sentinel-2 false colour (B12, B08, B04), 10 m | West Spain wildfire, Aug 2025 (Copernicus EMS EMSR837) | burnt F1 **0.85** (IoU 0.74) |
 | `water_s2` | `models/` ✅ | water on land | Sentinel-2 false colour, 10 m | Emilia-Romagna flood, May 2023 (EMSR659) | flood F1 **0.65** (before/after change) |
+| `water_s2_v2` | `models/` ✅ | water on land | Sentinel-2 6 bands + MNDWI + NDWI | same flood | flood F1 0.60 (precision 0.85, recall 0.47) |
+| **`water_s2` + `water_s2_v2` averaged** | `flood_ensemble.py` ⭐ | **flooded land** | Sentinel-2 6-band, before + after | same flood | **flood F1 0.69** (precision 0.76, recall 0.62) |
 | `bridges` | `models_experimental/` 🧪 | bridge intact / destroyed | 0.5 m RGB chip | 17 real bridges, Derna, Libya, 2023 (EMSR696) | destroyed F1 **0.00**: demo only |
 
 F1 runs from 0 to 1: 1 is a perfect match with the official map, 0 means nothing was matched.
 
 - **Fire.** Healthy vegetation reflects strongly in near-infrared (B08). Burnt ground reflects strongly in short-wave infrared (B12). Burn scars therefore stand out in the false-colour image. The model was trained on the Rhodes and Evros (Greece) 2023 fires.
-- **Water / flood.** Water absorbs infrared, so it appears dark. Running the model on a before image and an after image gives the flood as *water now that was land before*. It needs a cloud-free image taken while the water is still present. It was trained on Kakhovka (Ukraine) 2023, with UNOSAT labels.
+- **Water / flood.** Water absorbs infrared, so it appears dark. Running the model on a before image and an after image gives the flood as *water now that was land before*. It needs a cloud-free image taken while the water is still present. `water_s2` was trained on Kakhovka (Ukraine) 2023, with UNOSAT labels. `water_s2_v2` adds the Slovenia 2023 and Evros (Greece) 2026 floods, with Croatia 2024 for validation (all Copernicus EMS), and uses all 6 bands and water indices. It is more precise but finds less of the flood. Averaging the two models gives the best result.
 - **Bridges.** Trained on 513 real intact bridges and 513 **synthetic** destroyed copies, with a deck section removed. It works on synthetic examples but did not detect real flood-destroyed bridges, so synthetic damage did not transfer to the real case. Use it for demonstration only.
 - **Building damage** (not included). Training on Copernicus EMS building damage grades did not work, because the labels are points, not footprints. The next step is building outlines joined with the grades.
 
@@ -25,6 +27,7 @@ python ml/predict.py fire_s2  sentinel2_falsecolor.tif          # -> *_fire_s2_m
 python ml/flood_test.py before_falsecolor.tif after_falsecolor.tif myarea
 #   -> myarea_flood.tif (1 = flooded land), myarea_flood.geojson, myarea_flood_preview.png
 python ml/make_inputs.py s2 s2_6band.tif falsecolor.tif         # raw Sentinel-2 6-band -> model input
+python ml/flood_ensemble.py before_6band.tif after_6band.tif myarea   # best flood map (v1 + v2 averaged)
 ```
 
 - Inputs are 3-band 8-bit GeoTIFFs.
