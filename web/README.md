@@ -55,7 +55,7 @@ Both need the authority key.
 
 It needs the authority key, and Vonage set up on the server: see [server/README.md](../server/README.md#alerts-by-sms).
 
-**Ring app phones** in the same dialog places a simulated call. It's free and works without Vonage. Every phone that has the SAOL app open and connected to the server rings with a pre-made sound, and Answer shows the message. See [server/README.md](../server/README.md#simulated-calls).
+**Ring phones**, under Send alert in the side panel, places a simulated call. It opens its own dialog with an optional message. It's free and works without Vonage. Every phone that has the SAOL app open and connected to the server rings with a pre-made sound, and Answer shows the message. See [server/README.md](../server/README.md#simulated-calls).
 
 ### Adding incidents and refuges
 

@@ -67,7 +67,8 @@ export function useServerData(): ServerData {
   useEffect(() => {
     void reload();
     api.isWriteProtected().then(setWriteProtected, () => {});
-    const events = new EventSource(`${api.API_BASE}/events`);
+    // Named as a dashboard, so the server doesn't count it as a phone when ringing.
+    const events = new EventSource(`${api.API_BASE}/events?client=dashboard`);
     events.addEventListener('hello', () => void reload());
     events.addEventListener('change', () => void reload());
     events.onerror = () => setConnection('offline');  // EventSource retries by itself

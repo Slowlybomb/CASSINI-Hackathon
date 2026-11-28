@@ -5,6 +5,10 @@ inside them, and files a *proposed* "Bridge closed" incident for each bridge who
 deck or approach the water reached. Proposals wait in the dashboard's review list;
 phones only receive them once an authority confirms them.
 
+Every run starts afresh: it removes the bridge incidents earlier runs filed, whether
+still proposed, confirmed or resolved, and proposes every affected bridge again, so
+each run's bridges come up for review.
+
 This shows where water was, not whether a bridge is damaged: a bridge can stand
 in floodwater or fail without water around it, and OpenStreetMap may still list
 bridges that no longer exist. Each proposal says so.
@@ -49,6 +53,7 @@ OVERPASS_SERVERS = [
 ROAD_TYPES = "motorway|trunk|primary|secondary|tertiary|unclassified|residential"
 MINOR_ROAD_TYPES = "service|track"  # farm tracks and service roads: only with --include-minor
 MARKER = re.compile(r"osm:way/(\d+)")
+AUTOMATIC = "Automatic proposal, not confirmed."  # starts every description; how reruns find them
 HEADERS = {"User-Agent": "SAOL-bridge-check/1.0", "ngrok-skip-browser-warning": "1"}
 
 
@@ -84,16 +89,18 @@ def main() -> int:
             return 0
         bridges = classify(fetch_bridges(floods, args.include_minor), floods)
         affected = [b for b in bridges if b.deck_flooded or b.approach_flooded]
-        known = existing_way_ids(server)
-        new = [b for b in affected if not known.intersection(b.way_ids)]
-        print(f"{len(bridges)} road bridges, {len(affected)} reached by flood water, "
-              f"{len(affected) - len(new)} already on the server, {len(new)} to propose")
-        for bridge in new:
+        previous = previous_proposals(server)
+        print(f"{len(bridges)} road bridges, {len(affected)} reached by flood water; "
+              f"replacing {len(previous)} bridge incidents from earlier runs")
+        if not args.dry_run:
+            for incident_id in previous:
+                delete(server, incident_id)
+        for bridge in affected:
             proposal = proposal_for(bridge)
             print(f"  {proposal['severity']:6}  {proposal['title']}")
             if not args.dry_run:
                 post(server, proposal)
-        if new and not args.dry_run:
+        if affected and not args.dry_run:
             print("Added to the dashboard's review list. Confirm or dismiss them there.")
         return 0
     except (requests.RequestException, ValueError, KeyError) as error:
@@ -230,7 +237,7 @@ def proposal_for(bridge: Bridge) -> dict:
               else f"Flood water within {APPROACH_METRES} m of the bridge approach")
     ways = ", ".join(f"osm:way/{i}" for i in sorted(bridge.way_ids))
     description = (
-        f"Automatic proposal, not confirmed. {reason}, according to: {'; '.join(sorted(bridge.floods))}. "
+        f"{AUTOMATIC} {reason}, according to: {'; '.join(sorted(bridge.floods))}. "
         "Before confirming, check: the flood map shows water, not damage; the bridge may still be passable, "
         "or already have been out of use; OpenStreetMap may list bridges that no longer exist. "
         f"Bridge from OpenStreetMap ({ways}), © OpenStreetMap contributors."
@@ -245,10 +252,12 @@ def proposal_for(bridge: Bridge) -> dict:
     }
 
 
-def existing_way_ids(server: str) -> set[int]:
-    """OpenStreetMap ways already proposed, confirmed or resolved, so reruns don't duplicate."""
+def previous_proposals(server: str) -> list[str]:
+    """Incidents earlier runs filed, in any status: automatic, with OpenStreetMap ways recorded."""
     incidents = get_json(f"{server}/api/v1/incidents?status=all")["features"]
-    return {int(m) for f in incidents for m in MARKER.findall(f["properties"].get("description", ""))}
+    return [f["id"] for f in incidents
+            if f["properties"].get("description", "").startswith(AUTOMATIC)
+            and MARKER.search(f["properties"].get("description", ""))]
 
 
 # ---------------------------------------------------------------------------
@@ -262,15 +271,25 @@ def get_json(url: str) -> dict:
 
 
 def post(server: str, body: dict) -> None:
-    headers = {**HEADERS, "Content-Type": "application/json"}
-    key = authority_key()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
+    headers = {**auth_headers(), "Content-Type": "application/json"}
     response = requests.post(f"{server}/api/v1/incidents", json=body, headers=headers, timeout=60)
     if response.status_code == 401:
         raise ValueError("The server needs the authority key: set SAOL_WRITE_KEY or server/.env")
     if not response.ok:
         raise ValueError(f"The server answered {response.status_code}: {response.text[:200]}")
+
+
+def delete(server: str, incident_id: str) -> None:
+    response = requests.delete(f"{server}/api/v1/incidents/{incident_id}", headers=auth_headers(), timeout=60)
+    if response.status_code == 401:
+        raise ValueError("The server needs the authority key: set SAOL_WRITE_KEY or server/.env")
+    if not response.ok and response.status_code != 404:
+        raise ValueError(f"The server answered {response.status_code}: {response.text[:200]}")
+
+
+def auth_headers() -> dict:
+    key = authority_key()
+    return {**HEADERS, "Authorization": f"Bearer {key}"} if key else dict(HEADERS)
 
 
 def authority_key() -> str | None:
