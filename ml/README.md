@@ -1,0 +1,69 @@
+# SAOL machine learning: hazard detection from Earth observation
+
+This folder holds the AI side of SAOL: models that turn satellite images into hazard maps (burnt land, floodwater), which the routing then avoids. Every model was trained on real satellite data with official labels, plus synthetic variants, and was **tested only on a real disaster it never saw during training**.
+
+## Models and scores on unseen real disasters
+
+| Model | Folder | Detects | Input | Tested on (unseen) | Score |
+| --- | --- | --- | --- | --- | --- |
+| `fire_s2` | `models/` ✅ | burnt area | Sentinel-2 false colour (B12, B08, B04), 10 m | West Spain wildfire, Aug 2025 (Copernicus EMS EMSR837) | burnt F1 **0.85** (IoU 0.74) |
+| `water_s2` | `models/` ✅ | water on land | Sentinel-2 false colour, 10 m | Emilia-Romagna flood, May 2023 (EMSR659) | flood F1 **0.65** (before/after change) |
+| `bridges` | `models_experimental/` 🧪 | bridge intact / destroyed | 0.5 m RGB chip | 17 real bridges, Derna, Libya, 2023 (EMSR696) | destroyed F1 **0.00**: demo only |
+
+F1 runs from 0 to 1: 1 is a perfect match with the official map, 0 means nothing was matched.
+
+- **Fire.** Healthy vegetation reflects strongly in near-infrared (B08). Burnt ground reflects strongly in short-wave infrared (B12). Burn scars therefore stand out in the false-colour image. The model was trained on the Rhodes and Evros (Greece) 2023 fires.
+- **Water / flood.** Water absorbs infrared, so it appears dark. Running the model on a before image and an after image gives the flood as *water now that was land before*. It needs a cloud-free image taken while the water is still present. It was trained on Kakhovka (Ukraine) 2023, with UNOSAT labels.
+- **Bridges.** Trained on 513 real intact bridges and 513 **synthetic** destroyed copies, with a deck section removed. It works on synthetic examples but did not detect real flood-destroyed bridges, so synthetic damage did not transfer to the real case. Use it for demonstration only.
+- **Building damage** (not included). Training on Copernicus EMS building damage grades did not work, because the labels are points, not footprints. The next step is building outlines joined with the grades.
+
+## Run a model (no GPU needed)
+
+```bash
+pip install -r ml/requirements.txt
+python ml/predict.py fire_s2  sentinel2_falsecolor.tif          # -> *_fire_s2_mask.tif + *_fire_s2.geojson
+python ml/flood_test.py before_falsecolor.tif after_falsecolor.tif myarea
+#   -> myarea_flood.tif (1 = flooded land), myarea_flood.geojson, myarea_flood_preview.png
+python ml/make_inputs.py s2 s2_6band.tif falsecolor.tif         # raw Sentinel-2 6-band -> model input
+```
+
+- Inputs are 3-band 8-bit GeoTIFFs.
+- Outputs keep the input's georeference. The GeoJSON is in WGS84 and is ready for the map, the dashboard, or road closures in routing.
+- Each model is an `.onnx` file plus a `.json` model card that lists its classes, input format, normalisation, and test scores. PyTorch `.pt` versions are kept outside the repository because of their size.
+
+## Data pipeline (`pipeline/`)
+
+All satellite data comes from the Copernicus Data Space Ecosystem through openEO, which needs a free account and a browser login on first use. The scripts write to `./training_data` and `./datasets` in the folder you run them from.
+
+| Script | Purpose |
+| --- | --- |
+| `common.py` | Case-study areas and dates (Kakhovka, Valencia). |
+| `01`–`02` | Sentinel-1 download and a first flood check. |
+| `03` | OpenStreetMap roads and hospitals. |
+| `05`–`06` | FlyPix-ready images, Sentinel-2 true colour. |
+| `07` | Training-data pack for Kakhovka and Valencia: Sentinel-1/2, DEM, OSM, UNOSAT labels. |
+| `08` | Bridges and road status. |
+| `09` | Maxar Open Data 0.5 m crops. |
+| `10` | Copernicus EMS activations (fire, earthquake, flood): labels plus Sentinel-2 and Maxar imagery. |
+| `11` | Builds the tile and mask dataset, split by disaster. |
+| `12` | Synthetic destroyed bridges. |
+| `13` | Sentinel-1 statistical change test, with no training needed. On Kakhovka: F1 0.64 and precision 0.89 against UNOSAT. |
+| `14` | More flood events for `train_water_v2.py`. |
+
+To retrain:
+
+1. Set `SAOL_DATA` to the folder that contains `datasets/` and `training_data/`.
+2. Run `python ml/train.py <task>` (PyTorch required; a GPU is recommended).
+
+## Limits
+
+- The models are decision-support prototypes, validated on a small number of events. Show each map's image date, and do not present the output as certain.
+- Optical images (Sentinel-2) cannot see through cloud. Sentinel-1 radar, through script `13`, is the cloudy-day backup.
+- The fire model maps burn scars, not active flames. Active fire hotspots come from thermal sensors such as Sentinel-3, EFFIS, or FIRMS.
+
+## Credits and licences
+
+- Contains modified Copernicus Sentinel data, 2022–2026.
+- Labels: UNOSAT (FL20230606UKR) and the Copernicus Emergency Management Service (EMSR659, 675, 686, 695, 696, 798, 837).
+- Maxar Open Data is licensed CC BY-NC 4.0. The `bridges` model was trained on it and is for non-commercial use only.
+- © OpenStreetMap contributors.

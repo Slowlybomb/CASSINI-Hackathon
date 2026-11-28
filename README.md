@@ -12,7 +12,7 @@
 | Team member | Role or background | Project work |
 | --- | --- | --- |
 | Brandon | Hardware | Hardware |
-| Ady | AI and ML engineer | |
+| Ady | AI and ML engineer | Earth observation hazard models (fire, flood) and data pipeline |
 | Hleb | Computer science | Flutter app, offline map, and iPhone integration |
 | Emin | Computer science | Flood scenario, route data, map attribution, and demo walkthrough |
 | Elizabeth Wallace | Mechanical engineer, strong in math | |
@@ -108,6 +108,8 @@ The CASSINI Hackathon tools page lists the following resources for participants.
 | CASSINI GitHub repository | Review code shared by previous hackathon participants. |
 
 The [emergency management dashboard](web/README.md) for authorities is a React and TypeScript web app. It shows the observed flood and a simulated feed of field reports, and authorities use it to record incidents and refuges. The [SAOL server](server/README.md), Node.js and SQLite, stores those and serves them to the phone app. The civilian phone prototype uses Flutter and MapLibre for an iPhone flood demo. The current build uses a simulated scenario. See the [mobile app workspace](app/README.md) for setup and its implementation plan.
+
+The [machine learning folder](ml/README.md) holds the hazard-detection models. They take Copernicus Sentinel-2 imagery and produce burnt-area and flood maps as GeoTIFF and GeoJSON, ready for routing. The folder also holds the Copernicus data pipeline used to build them. Each model is tested on real disasters it was not trained on.
 
 ## Scope and limitations
 
