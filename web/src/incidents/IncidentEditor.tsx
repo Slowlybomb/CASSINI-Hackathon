@@ -18,7 +18,6 @@ interface Props {
   /** The saved incident, or the starting values for a new one. */
   initial: IncidentFields;
   isNew: boolean;
-  /** Shown for saved incidents, in UTC. */
   reportedAt?: string;
   onSave(fields: IncidentFields): Promise<void>;
   onDelete?(): Promise<void>;
@@ -36,7 +35,7 @@ export function IncidentEditor({ initial, isNew, reportedAt, onSave, onDelete, o
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    if (!title.trim()) return;
+    if (saving || !title.trim()) return;
     setSaving(true);
     await onSave({ type, severity, status, title: title.trim(), description: description.trim(), geometry: initial.geometry });
     setSaving(false);
@@ -44,9 +43,18 @@ export function IncidentEditor({ initial, isNew, reportedAt, onSave, onDelete, o
 
   return (
     <form className="editor" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <div className="form-actions incident-editor-actions">
+        <button autoFocus={!isNew} type="submit" className="button-primary" disabled={saving || !title.trim()}>
+          {saving ? 'Saving…' : isNew ? 'Save incident' : isProposal ? 'Confirm and save' : 'Save'}
+        </button>
+        <button type="button" className="button-quiet" onClick={onCancel}>Cancel</button>
+        {onDelete && (
+          <button type="button" className="button-quiet button-danger" onClick={() => void onDelete()}>Delete</button>
+        )}
+      </div>
       <p className="muted small">
-        {isNew ? 'New incident' : 'Incident'} · {SHAPE_LABELS[initial.geometry.type]}
-        {reportedAt && ` · reported ${reportedAt}`}
+        {SHAPE_LABELS[initial.geometry.type]}
+        {reportedAt && ` · Reported ${reportedAt}`}
       </p>
 
       <label>
@@ -66,7 +74,7 @@ export function IncidentEditor({ initial, isNew, reportedAt, onSave, onDelete, o
 
       <label>
         <span>Title</span>
-        <input autoFocus required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short summary" />
+        <input autoFocus={isNew} required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short summary" />
       </label>
 
       <fieldset>
@@ -91,20 +99,11 @@ export function IncidentEditor({ initial, isNew, reportedAt, onSave, onDelete, o
         </div>
       </fieldset>
 
-      <label className="label-top">
+      <label>
         <span>Details</span>
         <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What's happening, access, who's on scene…" />
       </label>
 
-      <div className="form-actions">
-        <button type="submit" className="button-primary" disabled={saving || !title.trim()}>
-          {saving ? 'Saving…' : isNew ? 'Save incident' : isProposal ? 'Confirm and save' : 'Save'}
-        </button>
-        <button type="button" className="button-quiet" onClick={onCancel}>Cancel</button>
-        {onDelete && (
-          <button type="button" className="button-quiet button-danger" onClick={() => void onDelete()}>Delete</button>
-        )}
-      </div>
     </form>
   );
 }

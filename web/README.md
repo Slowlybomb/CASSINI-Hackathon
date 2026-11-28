@@ -44,7 +44,7 @@ Incidents suggested automatically, such as bridges the flood reached (from [`flo
 - **Dismiss** hides it.
 
 Every time the server starts, all suggestions go back to **To review**, including confirmed and dismissed ones, so each demo starts the same way.
-- Opening a proposal shows its reasoning. Saving it there confirms it.
+- Opening a proposal shows its reasoning and puts **Confirm**, **Dismiss**, and **Edit** at the top of the panel. To revise it before confirming, choose **Edit**, then **Confirm and save**.
 
 Both need the authority key.
 
@@ -66,7 +66,7 @@ It needs the authority key, and Vonage set up on the server: see [server/README.
   - For a line or area, click its points, then double-click, press Enter or **Finish**. **Undo point** removes the last one, and Escape cancels.
   - Then set the type, title, severity, status and details, and **Save incident**.
 - **Refuge:** **Add refuge**, click the map, then set a name, capacity and status, and **Save refuge**.
-- **Editing:** select an incident or refuge to edit, resolve or delete it. Drag a refuge or point incident to move it.
+- **Editing:** select an incident to read its report, then choose **Edit** to update, resolve or delete it. Select a refuge to edit it. Drag a refuge or point incident to move it. Use **Close** or Escape from inside the details panel to return to the map.
 
 Nothing reaches the server, or the phones, until you save. When the server can't be reached, editing is disabled and the panel says so.
 

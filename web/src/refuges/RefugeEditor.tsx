@@ -33,11 +33,9 @@ export function RefugeEditor({ initial, isNew, onSave, onDelete, onCancel }: Pro
 
   return (
     <form className="editor" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <p className="muted small">{isNew ? 'New refuge' : 'Refuge'}</p>
-
       <label>
         <span>Name</span>
-        <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. School No. 12" />
+        <input autoFocus={isNew} required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. School No. 12" />
       </label>
 
       <label>

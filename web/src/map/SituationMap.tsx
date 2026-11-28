@@ -28,7 +28,7 @@ export type Selection =
   | { type: 'incident'; id: string };
 
 /** A request to move the camera, e.g. after picking a row in a panel. */
-export type FocusRequest = { type: 'globe' } | { type: 'area'; bounds: [number, number, number, number] };
+export type FocusRequest = { type: 'globe' } | { type: 'area' | 'selection'; bounds: [number, number, number, number] };
 
 interface Props {
   scenario: Scenario;
@@ -96,9 +96,17 @@ function fitArea(
   [west, south, east, north]: [number, number, number, number],
   element: HTMLElement,
   pitch: number,
+  keepDetailsVisible = false,
 ) {
+  const padding = cameraPadding(element);
+  const details = keepDetailsVisible && element.parentElement?.querySelector('.details');
+  if (details) {
+    const coveredHeight = element.getBoundingClientRect().bottom - details.getBoundingClientRect().top;
+    // Leave enough room to frame the selection even in a short browser window.
+    padding.bottom = Math.max(padding.bottom, Math.min(coveredHeight + 12, element.clientHeight - padding.top - 56));
+  }
   map.fitBounds([[west, south], [east, north]], {
-    padding: cameraPadding(element),
+    padding,
     absolutePadding: true,
     maxZoom: 15,
     duration: 1100,
@@ -318,7 +326,7 @@ export function SituationMap(props: Props) {
       resetCamera.current?.();
       return;
     }
-    fitArea(map.current, focus.bounds, container.current, map.current.getPitch());
+    fitArea(map.current, focus.bounds, container.current, map.current.getPitch(), focus.type === 'selection');
   }, [focus]);
 
   return <div ref={container} className="situation-map" />;

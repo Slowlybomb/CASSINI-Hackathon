@@ -108,6 +108,9 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   const [terrain, setTerrain] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [situationOpen, setSituationOpen] = useState(false);
+  const situationButton = useRef<HTMLButtonElement>(null);
+  const mapViewButton = useRef<HTMLButtonElement>(null);
+  const selectionTrigger = useRef<HTMLElement | null>(null);
   const [alertOpen, setAlertOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
   // Both dialogs start from a message about the selected incident or refuge.
@@ -134,18 +137,29 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   };
 
   const select = (next: Selection | null) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !active.closest('.details')) selectionTrigger.current = active;
     setSelection(next);
     const bounds = next && focusBounds(situation, server.refuges, server.incidents, next);
     if (bounds) {
-      setFocus({ type: 'area', bounds });
+      setFocus({ type: 'selection', bounds });
       if (window.matchMedia('(max-width: 760px)').matches) {
         setSituationOpen(false);
       }
     }
   };
 
+  const closeDetails = () => {
+    setSelection(null);
+    const trigger = selectionTrigger.current;
+    const fallback = situationButton.current?.getClientRects().length ? situationButton.current : mapViewButton.current;
+    (trigger?.getClientRects().length && trigger !== document.body ? trigger : fallback)?.focus({ preventScroll: true });
+    selectionTrigger.current = null;
+  };
+
   const startDraft = (next: Draft) => {
     setSelection(null);
+    selectionTrigger.current = null;
     setDraft(next);
     setSituationOpen(false);
   };
@@ -203,11 +217,11 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
           setTerrain(false);
           setFocus({ type: 'globe' });
         }}>Globe</button>
-        <button onClick={focusScenario}>{REGION.name}</button>
+        <button ref={mapViewButton} onClick={focusScenario}>{REGION.name}</button>
         <button aria-pressed={terrain} className={terrain ? 'is-selected' : undefined}
           onClick={() => setTerrain((enabled) => !enabled)}>3D Terrain</button>
       </div>
-      <button className="situation-tab button-quiet" aria-expanded={situationOpen} onClick={() => {
+      <button ref={situationButton} className="situation-tab button-quiet" aria-expanded={situationOpen} onClick={() => {
         setSituationOpen(!situationOpen);
       }}>Situation</button>
       <SituationPanel
@@ -244,7 +258,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         selection={selection}
         draft={draft}
         server={server}
-        onClose={() => setSelection(null)}
+        onClose={closeDetails}
         onDraftSaved={(saved) => { setDraft(null); setSelection(saved); }}
         onDraftCancelled={() => setDraft(null)}
       />

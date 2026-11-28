@@ -32,7 +32,7 @@ export interface ServerData {
   updateRefuge(id: string, changes: Partial<RefugeFields>): Promise<void>;
   deleteRefuge(id: string): Promise<void>;
   createIncident(fields: IncidentFields): Promise<Incident | null>;
-  updateIncident(id: string, changes: Partial<IncidentFields>): Promise<void>;
+  updateIncident(id: string, changes: Partial<IncidentFields>): Promise<Incident | null>;
   deleteIncident(id: string): Promise<void>;
   setKhersonStage(stage: KhersonStage): Promise<boolean>;
   clearError(): void;
@@ -122,7 +122,7 @@ export function useServerData(): ServerData {
     updateRefuge: async (id, changes) => { await save(() => api.updateRefuge(id, changes)); },
     deleteRefuge: async (id) => { await save(() => api.deleteRefuge(id)); },
     createIncident: (fields) => save(() => api.createIncident(fields)),
-    updateIncident: async (id, changes) => { await save(() => api.updateIncident(id, changes)); },
+    updateIncident: (id, changes) => save(() => api.updateIncident(id, changes)),
     deleteIncident: async (id) => { await save(() => api.deleteIncident(id)); },
     setKhersonStage: async (stage) => (await save(() => api.setKhersonStage(stage))) !== null,
     clearError: () => setError(null),
