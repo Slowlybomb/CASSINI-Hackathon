@@ -188,8 +188,13 @@ class SaolApi {
 
   /// `GET /api/v1/events`: emits a [RevisionEvent] after every change and an
   /// [IncomingCall] when the dashboard rings the phones.
-  /// The stream ends when the connection drops; listen again to reconnect.
-  Stream<ServerEvent> changes() async* {
+  /// The stream ends when the connection drops, or when nothing, not even the
+  /// server's 25-second heartbeat, arrives for [silence]: a pulled cable or a
+  /// lost network can leave the connection open but dead. Listen again to
+  /// reconnect.
+  Stream<ServerEvent> changes({
+    Duration silence = const Duration(seconds: 60),
+  }) async* {
     final request = http.Request('GET', _endpoint('events'))
       ..headers.addAll({'Accept': 'text/event-stream'});
     final response = await _client.send(request).timeout(timeout);
@@ -202,7 +207,8 @@ class SaolApi {
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         // A closed connection just ends the stream; the caller reconnects.
-        .handleError((Object _) {}, test: (e) => e is http.ClientException);
+        .handleError((Object _) {}, test: (e) => e is http.ClientException)
+        .timeout(silence, onTimeout: (sink) => sink.close());
     await for (final line in lines) {
       if (line.isEmpty) {
         if (event == 'change' || event == 'hello' || event == 'call') {

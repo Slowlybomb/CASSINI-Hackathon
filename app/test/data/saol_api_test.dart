@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -94,5 +95,23 @@ void main() {
     final call = events.last as IncomingCall;
     expect(call.id, 'c1');
     expect(call.message, 'Go to School No. 12');
+  });
+
+  test('ends the live stream when the server goes silent', () async {
+    final hung = StreamController<List<int>>();
+    addTearDown(hung.close);
+    final api = SaolApi(
+      Uri.parse('http://10.0.0.2:8787'),
+      client: MockClient.streaming((_, _) async {
+        hung.add(utf8.encode('event: hello\ndata: {"revision":4}\n\n'));
+        return http.StreamedResponse(hung.stream, 200);
+      }),
+    );
+
+    final events = await api
+        .changes(silence: const Duration(milliseconds: 50))
+        .toList()
+        .timeout(const Duration(seconds: 2));
+    expect(events, hasLength(1));
   });
 }
