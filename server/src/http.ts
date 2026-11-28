@@ -1,7 +1,8 @@
 // The HTTP API. See server/README.md for the endpoints.
 
-import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createAlertService, InvalidAlert, maskNumber, type AlertService } from './alerts.ts';
+import { hasWriteKey, isWrite } from './auth.ts';
 import { collection, estimateFeatures, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
 import { loadKhersonDemo } from './kherson-demo.ts';
 import type { Store } from './store.ts';
@@ -26,7 +27,22 @@ class HttpError extends Error {
   }
 }
 
-export function createApi(store: Store, khersonDemoEnabled = false, estimateToken?: string): Server {
+export interface ApiOptions {
+  /** When set, POST, PATCH, DELETE and alert requests need the authority key. */
+  writeKey?: string;
+  /** Separate bearer token for publishing model estimates. */
+  estimateToken?: string;
+  /** SMS and calls. Without it, the alert endpoints report that alerts aren't set up. */
+  alerts?: AlertService;
+  /** Allow publishing the Kherson exercise stage (POST /demo/kherson). */
+  khersonDemo?: boolean;
+}
+
+export function createApi(store: Store, options: ApiOptions = {}): Server {
+  const writeKey = options.writeKey || undefined;
+  const estimateToken = options.estimateToken || undefined;
+  const alerts = options.alerts ?? createAlertService([]);
+  const khersonDemoEnabled = options.khersonDemo === true;
   if (!khersonDemoEnabled && store.khersonReplay().stage !== 'off') store.setKhersonStage('off');
   const demo = khersonDemoEnabled || store.khersonReplay().revision > 0 ? loadKhersonDemo() : null;
   const streams = new Set<ServerResponse>();
@@ -39,7 +55,7 @@ export function createApi(store: Store, khersonDemoEnabled = false, estimateToke
   // -------------------------------------------------------------------------
 
   const routes: [string, RegExp, Handler][] = [
-    ['GET', /^\/health$/, () => ok({ ok: true, revision: store.revision() })],
+    ['GET', /^\/health$/, () => ok({ ok: true, revision: store.revision(), writeProtected: writeKey !== undefined })],
 
     // Refuges
     ['GET', /^\/refuges$/, () => ok(collection(store.listRefuges().map(refugeFeature)))],
@@ -68,9 +84,7 @@ export function createApi(store: Store, khersonDemoEnabled = false, estimateToke
     ['GET', /^\/estimates$/, () => ok(collection(estimateFeatures(store.estimatesSince(0))))],
     ['PUT', /^\/estimates\/([a-z0-9-]+)\/([a-z0-9][a-z0-9_-]{0,63})$/, async (req, _u, [model, regionId]) => {
       if (!estimateToken) throw new HttpError(503, 'Estimate publishing is disabled');
-      const expected = Buffer.from(`Bearer ${estimateToken}`);
-      const supplied = Buffer.from(req.headers.authorization ?? '');
-      if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+      if (!hasWriteKey(req, estimateToken)) {
         throw new HttpError(401, 'Invalid estimate publishing token');
       }
       if (!(ESTIMATE_MODELS as readonly string[]).includes(model)) {
@@ -119,6 +133,19 @@ export function createApi(store: Store, khersonDemoEnabled = false, estimateToke
       });
     }],
 
+    // Alerts by SMS and phone call (authority key needed, also for reading).
+    ['GET', /^\/alerts$/, () => ok({
+      configured: alerts.configured,
+      provider: alerts.provider,
+      channels: alerts.channels,
+      contacts: alerts.contacts.map((c) => ({ id: c.id, name: c.name, number: maskNumber(c.number) })),
+    })],
+    ['POST', /^\/alerts$/, async (req) => {
+      const body = (await readJson(req)) as { channel?: unknown; contactIds?: unknown; message?: unknown } | null;
+      const results = await alerts.send(body?.channel as 'sms' | 'call', body?.contactIds as string[], body?.message as string);
+      return { status: results.some((r) => r.ok) ? 200 : 502, body: { results } };
+    }],
+
     // Live notifications (server-sent events): "change" with the new revision.
     ['GET', /^\/events$/, () => ({ stream: true })],
   ];
@@ -143,6 +170,11 @@ export function createApi(store: Store, khersonDemoEnabled = false, estimateToke
         : send(response, 404, { error: 'Not found' });
     }
 
+    const needsKey = isWrite(request.method) || path.startsWith('/alerts');
+    if (needsKey && !hasWriteKey(request, writeKey)) {
+      return send(response, 401, { error: 'Authority key required' });
+    }
+
     try {
       const params = (route[1].exec(path) ?? []).slice(1);
       const reply = await route[2](request, url, params);
@@ -150,7 +182,7 @@ export function createApi(store: Store, khersonDemoEnabled = false, estimateToke
       if (path === '/updates' || path === '/estimates') response.setHeader('Cache-Control', 'no-store');
       send(response, reply.status, reply.body);
     } catch (error) {
-      if (error instanceof InvalidInput) return send(response, 400, { error: error.message });
+      if (error instanceof InvalidInput || error instanceof InvalidAlert) return send(response, 400, { error: error.message });
       if (error instanceof HttpError) return send(response, error.status, { error: error.message });
       console.error(error);
       send(response, 500, { error: 'Server error' });

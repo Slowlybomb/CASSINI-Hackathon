@@ -4,7 +4,7 @@ The API and database behind SAOL. Authorities create and update **refuges** and 
 
 - Node.js 24 or later runs the TypeScript files directly. There's no build step and no runtime dependencies.
 - The data is stored in SQLite, in `data/saol.db` (not committed).
-- **No authentication yet.** Anyone who can reach the server can change data. Only run it on a network you trust.
+- **Authority key for changes.** Reading is open. Adding, changing and deleting need the key in `SAOL_WRITE_KEY` (see below). Without a key set, anyone who can reach the server can change data, so set one before any public address such as ngrok.
 
 ## Run it
 
@@ -31,8 +31,12 @@ It sends every Polygon or MultiPolygon feature whose `kind` is `flood` (or missi
 | `HOST` | `0.0.0.0` (all network interfaces) |
 | `DB_PATH` | `server/data/saol.db` |
 | `ADVERTISE` | `1`: announce the server to phones with Bonjour (`dns-sd` on macOS, `avahi-publish` on Linux). `0` turns it off. |
+| `ALERT_CONTACTS`, `VONAGE_*` | Not set: SMS and calls are off. See *Alerts by SMS and phone* below. |
+| `SAOL_WRITE_KEY` | Not set: changes are open. When set, POST, PATCH and DELETE need `Authorization: Bearer <key>` and otherwise get 401. `GET /health` reports `writeProtected`. |
 | `SAOL_KHERSON_DEMO` | `0`: set to `1` to enable the Kherson exercise controls on the dashboard. |
 | `SAOL_ESTIMATE_TOKEN` | Unset. Set a private token to enable publishing model results. |
+
+Settings can also go in `server/.env`, which isn't committed; `npm start` and `npm run import-floods` read it. Copy `.env.example` and make a key with `openssl rand -hex 16`. Give it only to the people who edit in the dashboard. The phone app only reads, so it doesn't need it.
 
 ## API
 
@@ -67,7 +71,7 @@ Allowed values:
 - `geometry`: a GeoJSON `Point`, `LineString` (2 or more positions) or `Polygon` (one closed ring of 3 or more corners).
 - Flood area `geometry`: a `Polygon` (outer ring and optional holes) or a `MultiPolygon`. Request bodies may be up to 8 MB, for detailed outlines.
 
-Errors come back as `{ "error": "message" }` with HTTP 400, 404, 405 or 413.
+Errors come back as `{ "error": "message" }` with HTTP 400, 401 (authority key missing or wrong), 404, 405 or 413.
 
 ### Features sent to phones
 
@@ -135,17 +139,53 @@ While enabled, `/updates` includes `demoStage`. A replay change also includes th
 
 Use `ml/publish.py` to run inference and submit its output. The API accepts `flood-ensemble` and `fire-s2` for a lowercase region ID such as `kherson`. The request body supplies `geometry` (WGS84 Polygon, MultiPolygon or `null`), `source`, `observedAt` (the image acquisition in UTC), and a boolean `simulated`. Flood runs also supply `beforeObservedAt`. A null geometry clears a layer and sends its ID in `deleted.estimates`. A result older than the published acquisition returns HTTP 409. Use loopback or HTTPS when transmitting the publishing token.
 
-The response includes the revision and a GeoJSON `feature` or `null`. `/updates` sends changed estimates in the `estimates` FeatureCollection. Model and region determine a stable ID so an updated layer replaces its earlier geometry. The server sets `estimated: true` and Copernicus attribution on the output.
+The response includes the revision and a GeoJSON `feature` or `null`. `/updates` sends changed estimates in the `estimates` FeatureCollection. Model and region determine a stable ID so an updated layer replaces its earlier geometry. The server sets `estimated: true` and Copernicus attribution on the output. Use `SAOL_ESTIMATE_TOKEN` for these requests and `SAOL_WRITE_KEY` for dashboard changes and alerts.
+
+## Alerts by SMS and phone
+
+The dashboard's **Send alert** button texts or calls chosen team members. The server sends them through [Vonage](https://www.vonage.com/communications-apis/), so the credentials and the phone numbers never reach a browser.
+
+| Setting | Meaning |
+| --- | --- |
+| `ALERT_CONTACTS` | Who can be alerted: `Name=+number` pairs separated by commas, e.g. `Emin=+35387…,Gleb=+35385…` |
+
+**Vonage** (`src/senders/vonage.ts`):
+- **Free trial:** your own text is allowed, but only to its verified test numbers, and "[FREE SMS DEMO, TEST MESSAGE]" is added to each SMS until you top up.
+- **SMS:**
+  - `VONAGE_API_KEY` and `VONAGE_API_SECRET`: from the dashboard home page at dashboard.nexmo.com.
+  - `VONAGE_SMS_FROM`: the sender name, `SAOL` by default.
+  - Add each recipient under **Numbers → Test numbers**; a PIN goes to the phone.
+- **Calls** (optional):
+  1. Create an application under **Applications** with **Voice** turned on, and generate a key pair.
+  2. Save the private key as `server/vonage-private.key`. Git ignores `*.key`.
+  3. Set `VONAGE_APPLICATION_ID`, `VONAGE_PRIVATE_KEY_PATH` and `VONAGE_VOICE_FROM`, which is a Vonage number linked to the application.
+  4. Without these, the dashboard only offers SMS.
+
+Restart the server after changing settings; on start it says whether SMS and calls are on.
+
+| Method and path | Does |
+| --- | --- |
+| `GET /alerts` | `{ "configured", "provider", "channels": ["sms", "call"], "contacts": [{ "id": "gleb", "name": "Gleb", "number": "+353 •••• 0199" }] }`. Numbers are masked. |
+| `POST /alerts` | `{ "channel": "sms" \| "call", "contactIds": ["gleb"], "message": "…" }` → `{ "results": [{ "contactId", "name", "ok", "error"? }] }` |
+
+- **Key:** both endpoints need the authority key, reading included, because alerts cost money and reveal who's on the team.
+- **Message length:** an SMS is at most 320 characters. A call reads the message aloud twice, up to 600 characters.
+- **Errors:** each recipient succeeds or fails on its own. The answer is 200 if any succeeded, 502 if all failed, with Vonage's reason per recipient.
+
+SMS and calls need the mobile phone network. They suit alerting known responders while the network is up, not public warnings: public warnings in the EU go out through cell broadcast (EU-Alert).
 
 ## Code layout
 
 ```
 src/
   main.ts        starts the server
+  auth.ts        the authority key for changes
+  alerts.ts      alerts by SMS and phone call: contacts, checks, provider choice
+  senders/       vonage.ts: sends SMS and places calls
   advertise.ts   announces the server to phones with Bonjour
   import-floods.ts  loads flood outlines from a GeoJSON file
   http.ts        routes, request handling, event stream
-  store.ts       SQLite schema (version 2 adds flood areas), reads and writes, change tracking
+  store.ts       SQLite schema, reads and writes, change tracking
   geojson.ts     records → shared GeoJSON features
   validation.ts  request body checks
   types.ts       record types and allowed values

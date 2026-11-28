@@ -16,6 +16,8 @@ The dashboard calls `/api` on its own address, and Vite forwards those requests 
 ```sh
 npm test           # data, feed, drafts and API conversion tests
 npm run build      # type check and production build
+npm run present    # build, then serve the production dashboard on port 4173
+npm run tunnel     # public address via ngrok (see Presenting over ngrok)
 ```
 
 ## What it shows
@@ -33,6 +35,15 @@ The simulated field feed runs on the incident's own timeline (7 June 2023, one i
 
 Times are in UTC.
 
+### Sending alerts
+
+**Send alert** in the left panel texts or calls team members through the SAOL server:
+1. Choose recipients and **SMS** or **Phone call**.
+2. Edit the message. It's pre-filled from the selected incident or refuge.
+3. Send. The dialog shows whether it reached each person.
+
+It needs the authority key, and Vonage set up on the server: see [server/README.md](../server/README.md#alerts-by-sms-and-phone). **Phone call** is only offered when the provider can place calls.
+
 ### Adding incidents and refuges
 
 - **Incident:** **Add incident**, then choose **Point**, **Road / line** or **Area**.
@@ -43,6 +54,30 @@ Times are in UTC.
 - **Editing:** select an incident or refuge to edit, resolve or delete it. Drag a refuge or point incident to move it.
 
 Nothing reaches the server, or the phones, until you save. When the server can't be reached, editing is disabled and the panel says so.
+
+## Presenting over ngrok
+
+[ngrok](https://ngrok.com) gives the dashboard a public HTTPS address. The dashboard's production server forwards `/api` to the SAOL server, so **one address serves both**: open the dashboard from any device, and give the same address to the phone app. Phones on mobile data can then sync too.
+
+**One-time setup**
+
+1. Install ngrok and sign in: `brew install ngrok`, create a free account at ngrok.com, then `ngrok config add-authtoken <your token>`. Your free plan includes one fixed address, shown in the ngrok dashboard under *Domains*, for example `your-name.ngrok-free.app`.
+2. Set the authority key, so strangers who see the address can't change data. In `server/`, copy `.env.example` to `.env` and set `SAOL_WRITE_KEY` to the output of `openssl rand -hex 16`. Share it only with presenters.
+
+**On the day**, in three terminals:
+
+```sh
+cd server && npm start                                         # API, with the key from server/.env
+cd web && npm run present                                      # build + serve the dashboard on port 4173
+cd web && NGROK_URL=https://your-name.ngrok-free.app npm run tunnel
+```
+
+- **Dashboard:** open `https://your-name.ngrok-free.app`. On the free plan, the first visit in each browser shows ngrok's warning page; click **Visit Site**. Press **Enter authority key** in the left panel before editing. The key is kept until the tab closes.
+- **Phones:** enter `https://your-name.ngrok-free.app` in the app's server setting. Bonjour discovery doesn't reach across ngrok, so type the address. The app only reads, so it needs no key.
+- **Rehearse:** use a phone on mobile data with Wi-Fi off. Add an incident in the dashboard, check that it reaches the phone, then run the airplane-mode check.
+- **Keep it running:** keep the Mac awake (`caffeinate -dimsu` in a fourth terminal); the tunnel stops if the Mac sleeps. Restart the tunnel shortly before presenting. The venue network only needs to allow outgoing HTTPS.
+
+On the free plan, ngrok allows about 1 GB of traffic a month. Map tiles load directly from OpenFreeMap rather than through the tunnel, so a presentation uses far less. The dev server (`npm run dev`) also accepts ngrok addresses, but `npm run present` is faster and more stable for an audience.
 
 ## Where the data comes from
 
@@ -59,6 +94,7 @@ Nothing reaches the server, or the phones, until you save. When the server can't
 
 ```
 src/
+  alerts/    the Send alert dialog and its message text
   api/       SAOL server client: records, requests, live updates
   data/      scenario parsing and validation, event model, formatting
   editing/   drafts: refuges being placed and incidents being drawn

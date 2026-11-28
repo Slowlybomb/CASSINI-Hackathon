@@ -13,6 +13,10 @@ const webRoot = fileURLToPath(new URL('.', import.meta.url));
 // forwards those requests here. Set SAOL_API to use a server on another machine.
 const apiTarget = process.env.SAOL_API ?? 'http://localhost:8787';
 
+// Vite only answers requests for hosts it knows. These let the dashboard be
+// opened through an ngrok tunnel (see "Presenting over ngrok" in README.md).
+const tunnelHosts = ['.ngrok-free.app', '.ngrok-free.dev', '.ngrok.app', '.ngrok.dev', '.ngrok.io'];
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -25,9 +29,13 @@ export default defineConfig({
     // Allow the dev server to read the shared app assets, and nothing else outside web/.
     fs: { allow: [webRoot, appAssets] },
     proxy: { '/api': apiTarget },
+    allowedHosts: tunnelHosts,
   },
   preview: {
+    port: 4173,
+    strictPort: true,
     proxy: { '/api': apiTarget },
+    allowedHosts: tunnelHosts,
   },
   test: {
     environment: 'node',

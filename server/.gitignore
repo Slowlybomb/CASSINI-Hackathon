@@ -4,3 +4,9 @@ node_modules/
 # The SQLite database and its journal files
 data/*.db
 data/*.db-*
+
+# Local settings, including the authority key (SAOL_WRITE_KEY)
+.env
+
+# Vonage application private keys
+*.key

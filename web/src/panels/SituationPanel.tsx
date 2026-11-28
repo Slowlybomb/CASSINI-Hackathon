@@ -22,6 +22,8 @@ interface Props {
   refuges: Refuge[];
   incidents: Incident[];
   connection: ConnectionState;
+  /** The server needs the authority key for changes and none is entered. */
+  locked: boolean;
   selection: Selection | null;
   estimatesConfigured: boolean;
   drawing: boolean;
@@ -31,6 +33,8 @@ interface Props {
   onSelect(selection: Selection): void;
   onAddRefuge(): void;
   onAddIncident(shape: Shape): void;
+  onUnlock(): void;
+  onSendAlert(): void;
 }
 
 const SHAPES: Shape[] = ['Point', 'LineString', 'Polygon'];
@@ -40,7 +44,7 @@ export function SituationPanel(props: Props) {
   const [choosingShape, setChoosingShape] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
   const isSelected = (type: Selection['type'], id: string) => selection?.type === type && selection.id === id;
-  const canEdit = connection === 'online' && !drawing;
+  const canEdit = connection === 'online' && !props.locked && !drawing;
 
   const hazards = situation.features.filter(isHazard);
   const active = incidents
@@ -72,6 +76,16 @@ export function SituationPanel(props: Props) {
         <span className="connection-dot" aria-hidden="true" />
         {connection === 'online' ? 'Connected to SAOL server' : connection === 'connecting' ? 'Connecting to SAOL server…' : 'SAOL server unreachable · refuges and incidents can’t be changed'}
       </p>
+      <p className="lock-row">
+        <span className="muted small">SMS and calls to the team</span>
+        <button className="button-quiet button-small-inline" disabled={connection !== 'online'} onClick={props.onSendAlert}>Send alert</button>
+      </p>
+      {connection === 'online' && props.locked && (
+        <p className="lock-row">
+          <span className="muted small">Editing locked</span>
+          <button className="button-quiet button-small-inline" onClick={props.onUnlock}>Enter authority key</button>
+        </p>
+      )}
 
       {props.demoStage !== null && (
         <section>

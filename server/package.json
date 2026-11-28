@@ -7,9 +7,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node src/main.ts",
-    "import-floods": "node src/import-floods.ts",
-    "dev": "node --watch src/main.ts",
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "import-floods": "node --env-file-if-exists=.env src/import-floods.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/main.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

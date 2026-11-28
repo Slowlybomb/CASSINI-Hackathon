@@ -951,3 +951,94 @@ button:disabled {
 .editor label.label-top span {
   padding-top: 8px;
 }
+
+/* ---------------------------------------------------------------- Authority key */
+
+.lock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 14px 0;
+}
+
+.key-prompt-backdrop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 10;
+}
+
+.key-prompt {
+  width: min(380px, calc(100% - 32px));
+  padding: 18px;
+  background: var(--surface-solid);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius);
+}
+
+.key-prompt h2 {
+  margin: 0 0 6px;
+  font-size: var(--size-heading);
+}
+
+.key-prompt input {
+  width: 100%;
+  min-height: var(--touch);
+  margin-top: 10px;
+  padding: 0 10px;
+  background: var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  font: inherit;
+}
+
+/* ---------------------------------------------------------------- Alerts */
+
+.alert-dialog {
+  width: min(440px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.alert-recipients {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.checkbox-row {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.alert-message {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.alert-message textarea {
+  min-height: 80px;
+  padding: 8px 10px;
+  background: var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}
+
+.alert-results {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  line-height: 1.8;
+}
