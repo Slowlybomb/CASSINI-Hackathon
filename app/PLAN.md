@@ -15,7 +15,7 @@ The Kherson scenario and browser preview are merged. The scenario combines an ob
 ## Next tasks for Emin
 
 - [ ] **Review the two basemaps.** Hleb added OpenFreeMap and EOxCloudless 2023 and recorded them in `sources.md`. EOxCloudless is 10 m imagery under a non-commercial license. If the provided infrastructure has sharper imagery that permits offline use, record its coverage, zoom range, attribution, and license, and hand over its tile URL.
-- [ ] **Finish the Kherson demo handoff.** Record the expected bridge crossing and detour, how to identify the observed UNOSAT / ICEYE footprint, and which inputs are simulated. Add a short walkthrough for Map → Satellite → replay → airplane-mode relaunch using the same assets as Flutter. Update the [app setup guide](README.md) to describe the Kherson scenario.
+- [x] **Finish the Kherson demo handoff.** Record the expected bridge crossing and detour, how to identify the observed UNOSAT / ICEYE footprint, and which inputs are simulated. Add a short walkthrough for Map → Satellite → replay → airplane-mode relaunch using the same assets as Flutter. Update the [app setup guide](README.md) to describe the Kherson scenario.
 - [ ] **Get an example from Ady.** Agree on one sample suggested route and one detected hazard using the existing GeoJSON feature properties where possible. Record their source and timestamp and how to label the hazard as an estimate. Give Hleb the sample payload and expected display. The Kherson replay is available for the rehearsal while the AI integration is in progress.
 
 Hleb can build the layout and mode control while Emin confirms imagery access and prepares the sample data. Integrate the agreed basemaps first, then rehearse the full flow together.

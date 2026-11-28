@@ -14,6 +14,8 @@ SAOL is a Flutter iPhone prototype for viewing a flood scenario and reopening a 
 
 The top timestamp belongs to the simulated scenario stage. The feature details show the observation time supplied by that feature's source. The Sentinel-2 mosaic is background imagery from across 2023. The blue flood footprint comes from the dated ICEYE observation. [Scenario sources and attribution](assets/scenarios/flood_demo/sources.md)
 
+To view the scenario in a browser without building the app, use the [scenario preview](assets/scenarios/flood_demo/preview/index.html). It is a separate tool and is not bundled with the app.
+
 ## Walk through the iPhone demo
 
 1. **Open SAOL on Wi-Fi.** The initial route crosses the Pankrativskyi Bridge. Switch between **Map** and **Satellite** to see the same route and flood layer over different basemaps.

@@ -30,6 +30,21 @@ The demo stays on the right bank (Kherson city). Kherson's Ostriv island has onl
 | Offline use | EOX publishes no rate limits but returned HTTP 403 to a burst of about 700 z15 requests (the same tiles returned 200 moments later). Capping at z14 avoided this in three test downloads. For larger areas, ask EOX about bulk delivery (cloudless@eox.at). |
 | Date | The 2023 mosaic is built from cloud-free 2023 scenes; it is not an image of the flood day. The observed flood extent comes from the UNOSAT layer below. |
 
+## Satellite review: Copernicus Data Space Ecosystem
+
+Checked 2026-11-28 with the team's CDSE account. CDSE is the infrastructure the CASSINI Hackathon provides.
+
+| Item | Finding |
+| --- | --- |
+| Endpoint | Sentinel Hub WMTS, `https://sh.dataspace.copernicus.eu/ogc/wmts/<INSTANCE_ID>`, tile matrix set `PopularWebMercator256` or `PopularWebMercator512`. The instance ID acts as a key for the team's quota: keep it out of the repository (the browser preview reads it from the ignored `preview/.env.local`). |
+| Layer | Use `TRUE-COLOUR` with `STYLE=default`. The configuration's `TRUE-COLOR` layer has no style and returns an error. Add `SHOWLOGO=false`, or every tile carries a Copernicus logo. |
+| Sharpness | Sentinel-2, 10 m: the same detail as EOxCloudless. **The provided infrastructure has no sharper imagery**, so it is no reason to replace EOxCloudless. |
+| License | Copernicus Sentinel data is free and open, including commercial use and redistribution with "Contains modified Copernicus Sentinel data [year]". This is less restrictive than EOxCloudless (non-commercial only). |
+| Quota | Free account: 10,000 requests and 10,000 processing units a month, 300 a minute. A 256-pixel tile costs 0.25 units. |
+| Flood-date imagery | Sentinel-2 has two passes over Kherson in the week after the breach. 8 June 2023 is cloud-covered over the city. 13 June 2023 shows flood water on the floodplains but has scattered cloud, including near the west end of the route. A recent clear image (summer 2026) is cloud-free but shows no flood. |
+
+Keep EOxCloudless 2023 for the prototype. Switch to CDSE if the non-commercial license becomes a problem, or if dated imagery of the flood is wanted (13 June 2023), accepting the cloud and the quota.
+
 ## Scenario features
 
 | Feature ID | Kind | Origin | Simulated |
@@ -56,6 +71,24 @@ The UNOSAT archive also holds other dates and sensors, in case a different momen
 - WorldView-3, 17 June, Kherson city only
 
 There is no public Copernicus EMS activation for this event; the earlier note citing EMSR667 was wrong, as that code is a wildfire in Spain.
+
+## Expected results
+
+Use these to check the app against the bundled files. Times are in UTC; Kherson was on UTC+3 in June 2023.
+
+| | Before replay (`initial`) | After replay (`closure`) |
+| --- | --- | --- |
+| Active route | `route-initial`, "Initial route via Pankrativskyi Bridge", about 2.6 km | `route-detour`, "Detour avoiding Pankrativskyi Bridge", about 2.7 km |
+| Path | From the starting point on Zabalkivska Street, east along Robocha Street, **over the Pankrativskyi Bridge**, to the refuge at Svobody Square | Same start and refuge, via Traktorna Street. It passes no closer than about 90 m to the bridge |
+| Closure | Not shown | **Simulated closure** on the Pankrativskyi Bridge, on the line of the initial route |
+| Stage time | 7 June 2023, 14:00 UTC | 7 June 2023, 16:30 UTC |
+| Route note | — | "Detour avoids the simulated bridge closure." |
+
+The refuge, starting point and flood footprint are the same in both stages.
+
+**Identifying the observed flood footprint:** it is the only feature that is not simulated. It shows as blue areas in both map modes: Ostriv island, the Korabel district, the low riverbank and the left-bank floodplain, about 142 km² inside the bounds and about 1 km from the nearest route. Its details show "Observed flood water, 7 June 2023 (ICEYE via UNOSAT)", the UNOSAT source, and observation time 7 June 2023, 13:01 UTC. The credit line shows "Flood extent: UNOSAT / ICEYE, CC BY-SA".
+
+**Simulated inputs:** the starting point, refuge, both routes, the bridge closure and both stage times. Everything except the flood footprint and the basemaps.
 
 ## Checks done
 
