@@ -106,73 +106,84 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: FutureBuilder<FloodScenario>(
-        future: _scenario,
-        builder: (context, snapshot) {
-          final scenario = snapshot.data;
-          if (scenario == null) {
-            return Center(
-              child: snapshot.hasError
-                  ? const Text('Could not open the bundled flood scenario.')
-                  : const CircularProgressIndicator(
-                      semanticsLabel: 'Opening flood demo',
-                    ),
-            );
-          }
-          final stage = scenario.stage(_stage);
-          final replayed = _stage == FloodStage.closure;
-          final textTheme = Theme.of(context).textTheme;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            children: [
-              Text('Flood demo', style: textTheme.headlineSmall),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  '${scenario.title} · Updated ${_timeLabel(stage.updatedAt)}',
+    body: FutureBuilder<FloodScenario>(
+      future: _scenario,
+      builder: (context, snapshot) {
+        final scenario = snapshot.data;
+        if (scenario == null) {
+          return Center(
+            child: snapshot.hasError
+                ? const Text('Could not open the bundled flood scenario.')
+                : const CircularProgressIndicator(
+                    semanticsLabel: 'Opening flood demo',
+                  ),
+          );
+        }
+        final stage = scenario.stage(_stage);
+        final replayed = _stage == FloodStage.closure;
+        final textTheme = Theme.of(context).textTheme;
+        final compactCopy = MediaQuery.textScalerOf(context).scale(16) > 25;
+        return FloodDemoMap(
+          scenario: scenario,
+          stage: stage,
+          onFeatureSelected: (feature) => _showDetails([feature]),
+          header: Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(scenario.title, style: textTheme.titleMedium),
+                Text(
+                  'Updated ${_timeLabel(stage.updatedAt)}',
                   style: textTheme.bodySmall,
                 ),
-              ),
-              const SizedBox(height: 14),
-              FloodDemoMap(
-                scenario: scenario,
-                stage: stage,
-                onFeatureSelected: (feature) => _showDetails([feature]),
-              ),
-              const SizedBox(height: 14),
-              const Divider(height: 1),
-              const SizedBox(height: 14),
+              ],
+            ),
+          ),
+          routePanel: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Semantics(
                 liveRegion: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(stage.refuge.label, style: textTheme.titleMedium),
-                    Text(stage.route.label),
-                    if (replayed)
-                      const Text('Detour avoids the simulated bridge closure.'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Demo refuge',
+                            style: textTheme.titleMedium,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Route and hazard details',
+                          onPressed: () => _showDetails([
+                            stage.route,
+                            ...stage.features.where(
+                              (feature) =>
+                                  feature.kind != 'context' &&
+                                  feature.kind != 'route',
+                            ),
+                          ]),
+                          icon: const Icon(Icons.info_outline),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      compactCopy
+                          ? (replayed ? 'Refuge detour' : 'Bridge route')
+                          : stage.route.label,
+                    ),
+                    if (replayed && !compactCopy)
+                      Text(
+                        'Avoids the simulated bridge closure.',
+                        style: textTheme.bodySmall,
+                      ),
                   ],
                 ),
               ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => _showDetails([
-                    stage.route,
-                    ...stage.features.where(
-                      (feature) => const [
-                        'refuge',
-                        'start',
-                        'flood',
-                        'closure',
-                      ].contains(feature.kind),
-                    ),
-                  ]),
-                  icon: const Icon(Icons.info_outline),
-                  label: const Text('Route and hazard details'),
-                ),
-              ),
+              const SizedBox(height: 8),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
@@ -181,15 +192,15 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
                 icon: Icon(replayed ? Icons.restart_alt : Icons.play_arrow),
                 label: Text(replayed ? 'Reset demo' : 'Replay flood update'),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 'Follow official emergency instructions.',
                 style: textTheme.bodySmall,
               ),
             ],
-          );
-        },
-      ),
+          ),
+        );
+      },
     ),
   );
 }

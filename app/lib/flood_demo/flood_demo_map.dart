@@ -9,17 +9,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'flood_scenario.dart';
 
+enum _MapMode { map, satellite }
+
 class FloodDemoMap extends StatefulWidget {
   const FloodDemoMap({
     super.key,
     required this.scenario,
     required this.stage,
     required this.onFeatureSelected,
+    required this.header,
+    required this.routePanel,
   });
 
   final FloodScenario scenario;
   final ScenarioStage stage;
   final ValueChanged<ScenarioFeature> onFeatureSelected;
+  final Widget header;
+  final Widget routePanel;
 
   @override
   State<FloodDemoMap> createState() => _FloodDemoMapState();
@@ -32,14 +38,32 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
     ]}
   ''';
   final _preferences = SharedPreferencesAsync();
+  final _headerKey = GlobalKey();
+  final _routePanelKey = GlobalKey();
   MapController? _controller;
-  bool _checking = true;
+  MapCamera? _previousCamera;
+  _MapMode _mode = _MapMode.map;
+  late String _style;
+  int _styleRevision = 0;
+  bool _styleLoaded = false;
+  bool _styleReady = false;
+  bool _fitInitialCamera = true;
+  late final _routeBounds = LngLatBounds.fromPoints([
+    for (final route in [_scenario.initial.route, _scenario.closure.route])
+      for (final point in _geometry<LineString>(
+        route,
+      ).geometry!.chain.positions)
+        Geographic(lon: point.x, lat: point.y),
+  ]);
+  late List<Layer> _layers = _scenarioLayers();
+  bool _roadStyleFailed = false;
+  bool _satelliteStyleFailed = false;
+  bool _offlineReady = false;
   bool _downloading = false;
   bool _downloadFailed = false;
-  bool _openingBasemap = false;
-  bool _ready = false;
   double? _progress;
   Timer? _styleTimeout;
+  double _attributionBottom = 0;
 
   FloodScenario get _scenario => widget.scenario;
   String get _regionKey => jsonEncode([
@@ -58,14 +82,20 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
     latitudeNorth: _scenario.bounds[3],
   );
 
+  bool get _canDownloadRoad => _scenario.basemapDownloadEnabled;
+  bool get _openingStyle => _style != _schematicStyle && !_styleReady;
+
   @override
   void initState() {
     super.initState();
-    if (_scenario.basemapStyleUrl == null) {
-      _checking = false;
-    } else {
-      unawaited(_checkRegion());
-    }
+    _style = _scenario.basemapStyleUrl ?? _schematicStyle;
+    if (_scenario.basemapStyleUrl != null) unawaited(_checkRegion());
+  }
+
+  @override
+  void didUpdateWidget(covariant FloodDemoMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stage != widget.stage) _layers = _scenarioLayers();
   }
 
   @override
@@ -74,24 +104,65 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
     super.dispose();
   }
 
-  void _openBasemap() {
-    if (!mounted) return;
-    setState(() => _openingBasemap = true);
-    _styleTimeout = Timer(const Duration(seconds: 15), () {
-      setState(() {
-        _openingBasemap = false;
-        _downloadFailed = true;
-      });
+  void _showStyle(String style, {bool reload = false}) {
+    if (_style == style && !reload) return;
+    _previousCamera = _controller?.getCamera() ?? _previousCamera;
+    _controller = null;
+    _styleTimeout?.cancel();
+    _styleTimeout = null;
+    setState(() {
+      _style = style;
+      _styleRevision++;
+      _styleLoaded = false;
+      _styleReady = false;
     });
   }
 
-  void _basemapLoaded(StyleController _) {
-    if (!mounted || !_openingBasemap) return;
+  void _watchStyle() {
     _styleTimeout?.cancel();
+    _styleTimeout = _style == _schematicStyle
+        ? null
+        : Timer(const Duration(seconds: 12), () {
+            if (_mode == _MapMode.satellite) {
+              setState(() {
+                _satelliteStyleFailed = true;
+                _mode = _MapMode.map;
+              });
+              _showStyle(
+                _roadStyleFailed
+                    ? _schematicStyle
+                    : _scenario.basemapStyleUrl ?? _schematicStyle,
+              );
+            } else {
+              setState(() => _roadStyleFailed = true);
+              _showStyle(_schematicStyle);
+            }
+          });
+  }
+
+  void _selectMode(Set<_MapMode> selection) {
+    if (_controller == null) return;
+    final mode = selection.single;
+    if (mode == _mode) return;
+    final satellite = _scenario.satelliteStyleUrl;
+    if (mode == _MapMode.satellite && satellite == null) return;
     setState(() {
-      _ready = true;
-      _openingBasemap = false;
+      _mode = mode;
+      if (mode == _MapMode.satellite) _satelliteStyleFailed = false;
     });
+    _showStyle(
+      mode == _MapMode.satellite
+          ? satellite!
+          : _roadStyleFailed
+          ? _schematicStyle
+          : _scenario.basemapStyleUrl ?? _schematicStyle,
+    );
+  }
+
+  void _retryRoad() {
+    if (_controller == null) return;
+    setState(() => _roadStyleFailed = false);
+    _showStyle(_scenario.basemapStyleUrl!, reload: true);
   }
 
   Future<void> _checkRegion() async {
@@ -101,23 +172,23 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
       if (savedId == null) return;
       manager = await OfflineManager.createInstance();
       final regions = await manager.listOfflineRegions();
-      if (regions.any(
-        (region) =>
-            region.id == savedId && region.metadata['saol'] == _regionKey,
-      )) {
-        _openBasemap();
+      if (mounted &&
+          regions.any(
+            (region) =>
+                region.id == savedId && region.metadata['saol'] == _regionKey,
+          )) {
+        setState(() => _offlineReady = true);
       }
     } catch (error) {
       debugPrint('Could not check offline map: $error');
     } finally {
       manager?.dispose();
-      if (mounted) setState(() => _checking = false);
     }
   }
 
   Future<void> _download() async {
     final style = _scenario.basemapStyleUrl;
-    if (style == null || _downloading) return;
+    if (style == null || !_canDownloadRoad || _downloading) return;
     final pixelDensity = MediaQuery.devicePixelRatioOf(context);
     setState(() {
       _downloading = true;
@@ -148,7 +219,10 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
         // MapLibre 0.3.5 may signal completion while the total is an estimate.
         if (update.downloadCompleted && !update.totalTilesEstimated) {
           await _preferences.setInt(_preferenceKey, update.region.id);
-          _openBasemap();
+          if (mounted) {
+            setState(() => _offlineReady = true);
+            if (_mode == _MapMode.map && _roadStyleFailed) _retryRoad();
+          }
           return;
         }
         if (!mounted) return;
@@ -191,7 +265,16 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
     ];
   }
 
-  void _onMapEvent(MapEvent event) {
+  void _onMapEvent(int revision, MapEvent event) {
+    if (!mounted || revision != _styleRevision) return;
+    if (event is MapEventStyleLoaded) {
+      _styleLoaded = true;
+    } else if (event is MapEventIdle && _styleLoaded && _openingStyle) {
+      // Style JSON can load before any of its visible tiles arrive.
+      _styleTimeout?.cancel();
+      _styleTimeout = null;
+      setState(() => _styleReady = true);
+    }
     if (event is! MapEventClick) return;
     final hits = _controller?.featuresAtPoint(event.screenPoint) ?? [];
     for (final hit in hits) {
@@ -226,161 +309,254 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
     );
   }
 
+  Widget _surface(BuildContext context, {required Widget child}) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    borderRadius: BorderRadius.circular(16),
+    elevation: 2,
+    shadowColor: const Color(0x33182923),
+    child: Padding(padding: const EdgeInsets.all(12), child: child),
+  );
+
+  Widget _mapControls(BuildContext context) {
+    final textStyle = Theme.of(context).textTheme.bodySmall;
+    final status = switch ((_mode, _openingStyle)) {
+      (_MapMode.satellite, true) => 'Opening satellite imagery…',
+      (_MapMode.satellite, false) => 'Satellite imagery',
+      (_, true) => 'Opening road map…',
+      (_, false) when _downloading => 'Downloading road map…',
+      (_, false) when _roadStyleFailed =>
+        'Road map unavailable · schematic shown',
+      (_, false) when _offlineReady => 'Offline road map ready',
+      (_, false) when _scenario.basemapStyleUrl == null =>
+        'Bundled schematic map',
+      _ => 'Road map · not saved offline',
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        SegmentedButton<_MapMode>(
+          segments: [
+            const ButtonSegment(value: _MapMode.map, label: Text('Map')),
+            ButtonSegment(
+              value: _MapMode.satellite,
+              label: const Text('Satellite'),
+              enabled: _scenario.satelliteStyleUrl != null,
+            ),
+          ],
+          selected: {_mode},
+          onSelectionChanged: _controller == null ? null : _selectMode,
+          style: const ButtonStyle(
+            minimumSize: WidgetStatePropertyAll(Size(0, 44)),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Semantics(liveRegion: true, child: Text(status, style: textStyle)),
+        if (_scenario.satelliteStyleUrl == null || _satelliteStyleFailed)
+          Text('Satellite imagery unavailable', style: textStyle),
+        if (_mode == _MapMode.map) ...[
+          if (_downloading)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: LinearProgressIndicator(value: _progress),
+            )
+          else if (_roadStyleFailed)
+            TextButton(
+              onPressed: _controller == null ? null : _retryRoad,
+              child: const Text('Retry road map'),
+            )
+          else if (_canDownloadRoad && !_offlineReady && !_openingStyle)
+            TextButton(
+              onPressed: _download,
+              child: Text(
+                _downloadFailed ? 'Retry download' : 'Download road map',
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  void _measureOverlays(EdgeInsets safe, Size viewport, double sideWidth) {
+    final header = _headerKey.currentContext?.size;
+    final panel = _routePanelKey.currentContext?.size;
+    if (!mounted || header == null || panel == null) return;
+    final sideBySide = sideWidth > 0;
+    final bottom = safe.bottom + (sideBySide ? 8 : panel.height + 16);
+    if (_attributionBottom != bottom) {
+      setState(() => _attributionBottom = bottom);
+    }
+    final controller = _controller;
+    if (!_fitInitialCamera || controller == null || _openingStyle) return;
+    final top = safe.top + header.height + 16;
+    final padding = sideBySide
+        ? EdgeInsets.fromLTRB(
+            safe.left + sideWidth + 24,
+            safe.top + 16,
+            safe.right + sideWidth + 24,
+            bottom + 32,
+          )
+        : EdgeInsets.fromLTRB(20, top, 20, bottom + 32);
+    if (viewport.height - padding.vertical < 60 ||
+        viewport.width - padding.horizontal < 60) {
+      return;
+    }
+    _fitInitialCamera = false;
+    unawaited(
+      controller.fitBounds(
+        bounds: _routeBounds,
+        padding: padding,
+        nativeDuration: Duration.zero,
+      ),
+    );
+  }
+
+  List<Layer> _scenarioLayers() {
+    final features = widget.stage.features;
+    final activeRoute = _geometry<LineString>(widget.stage.route);
+    return [
+      PolylineLayer(
+        polylines: features
+            .where((f) => f.kind == 'context')
+            .map(_geometry<LineString>)
+            .toList(),
+        color: const Color(0xFFB3D2DB),
+        width: 11,
+      ),
+      PolygonLayer(
+        polygons: features
+            .where((f) => f.kind == 'flood')
+            .expand(_floodShapes)
+            .toList(),
+        color: const Color(0x552265A4),
+        outlineColor: const Color(0xFF2265A4),
+      ),
+      PolylineLayer(
+        polylines: features
+            .where(
+              (feature) =>
+                  feature.kind == 'route' && feature != widget.stage.route,
+            )
+            .map(_geometry<LineString>)
+            .toList(),
+        color: const Color(0xFF637571),
+        width: 2,
+        dashArray: const [2, 3],
+      ),
+      PolylineLayer(
+        polylines: [activeRoute],
+        color: const Color(0xFFF7F6F0),
+        width: 8,
+      ),
+      PolylineLayer(
+        polylines: [activeRoute],
+        color: const Color(0xFF086C63),
+        width: 5,
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final features = widget.stage.features;
-    final activeRoute = _geometry<LineString>(widget.stage.route);
-    final useBasemap = _ready || _openingBasemap;
-    final style = useBasemap ? _scenario.basemapStyleUrl! : _schematicStyle;
-    final mapHeight = (MediaQuery.sizeOf(context).height * 0.46).clamp(
-      280.0,
-      470.0,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final safe = MediaQuery.paddingOf(context);
+    final viewport = MediaQuery.sizeOf(context);
+    final sideWidth = viewport.width > viewport.height
+        ? ((viewport.width - safe.horizontal) * .33).clamp(0.0, 300.0)
+        : 0.0;
+    final revision = _styleRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _measureOverlays(safe, viewport, sideWidth);
+    });
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        SizedBox(
-          height: mapHeight,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: MapLibreMap(
-              key: ValueKey(style),
-              gestureRecognizers: {
-                Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
-              },
-              options: MapOptions(
-                initStyle: style,
-                initCenter: Geographic(
+        MapLibreMap(
+          key: ValueKey(revision),
+          gestureRecognizers: {
+            Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
+          },
+          options: MapOptions(
+            initStyle: _style,
+            initCenter:
+                _previousCamera?.center ??
+                Geographic(
                   lon: (_bounds.longitudeWest + _bounds.longitudeEast) / 2,
                   lat: (_bounds.latitudeSouth + _bounds.latitudeNorth) / 2,
                 ),
-                initZoom: _scenario.minZoom,
-                minZoom: _scenario.minZoom,
-                maxZoom: _scenario.maxZoom,
-                maxPitch: 0,
-                maxBounds: _bounds,
-              ),
-              onMapCreated: (controller) {
-                _controller = controller;
-                unawaited(
-                  controller.fitBounds(
-                    bounds: _bounds,
-                    padding: const EdgeInsets.all(24),
-                    nativeDuration: Duration.zero,
-                  ),
-                );
-              },
-              onStyleLoaded: useBasemap ? _basemapLoaded : null,
-              onEvent: _onMapEvent,
-              layers: [
-                PolylineLayer(
-                  polylines: features
-                      .where((f) => f.kind == 'context')
-                      .map(_geometry<LineString>)
-                      .toList(),
-                  color: const Color(0xFFB3D2DB),
-                  width: 11,
-                ),
-                PolygonLayer(
-                  polygons: features
-                      .where((f) => f.kind == 'flood')
-                      .expand(_floodShapes)
-                      .toList(),
-                  color: const Color(0x552265A4),
-                  outlineColor: const Color(0xFF2265A4),
-                ),
-                PolylineLayer(
-                  polylines: features
-                      .where(
-                        (f) =>
-                            f.kind == 'route' && f.id != widget.stage.route.id,
-                      )
-                      .map(_geometry<LineString>)
-                      .toList(),
-                  color: const Color(0xFF637571),
-                  width: 2,
-                  dashArray: const [2, 3],
-                ),
-                PolylineLayer(
-                  polylines: [activeRoute],
-                  color: const Color(0xFFF7F6F0),
-                  width: 8,
-                ),
-                PolylineLayer(
-                  polylines: [activeRoute],
-                  color: const Color(0xFF086C63),
-                  width: 5,
-                ),
-              ],
-              children: [
-                WidgetLayer(
-                  allowInteraction: true,
-                  markers: features
-                      .where(
-                        (f) => const [
-                          'refuge',
-                          'start',
-                          'closure',
-                        ].contains(f.kind),
-                      )
-                      .map(_marker)
-                      .toList(),
-                ),
-                const SourceAttribution(keepExpanded: true),
-              ],
-            ),
+            initZoom: _previousCamera?.zoom ?? _scenario.minZoom,
+            initBearing: _previousCamera?.bearing ?? 0,
+            minZoom: _scenario.minZoom,
+            maxZoom: _scenario.maxZoom,
+            maxPitch: 0,
+            maxBounds: _bounds,
           ),
-        ),
-        Wrap(
-          spacing: 4,
+          onMapCreated: (controller) {
+            if (!mounted || revision != _styleRevision) return;
+            _watchStyle();
+            setState(() => _controller = controller);
+          },
+          onEvent: (event) => _onMapEvent(revision, event),
+          layers: _layers,
           children: [
-            for (final feature in features.where(
-              (feature) => feature.kind == 'start' || feature.kind == 'closure',
-            ))
-              TextButton.icon(
-                onPressed: () => widget.onFeatureSelected(feature),
-                icon: Icon(
-                  feature.kind == 'closure'
-                      ? Icons.block_rounded
-                      : Icons.radio_button_checked,
-                  size: 17,
+            WidgetLayer(
+              allowInteraction: true,
+              markers: features
+                  .where(
+                    (f) =>
+                        const ['refuge', 'start', 'closure'].contains(f.kind),
+                  )
+                  .map(_marker)
+                  .toList(),
+            ),
+            if (_style != _schematicStyle)
+              Positioned(
+                right: safe.right + sideWidth + (sideWidth > 0 ? 24 : 16),
+                bottom: _attributionBottom,
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: true,
+                  removeRight: true,
+                  child: const SourceAttribution(
+                    keepExpanded: true,
+                    showMapLibre: false,
+                    padding: EdgeInsets.zero,
+                  ),
                 ),
-                style: feature.kind == 'closure'
-                    ? TextButton.styleFrom(
-                        foregroundColor: const Color(0xFFAE3327),
-                      )
-                    : null,
-                label: Text(feature.label),
               ),
           ],
         ),
-        const SizedBox(height: 8),
-        if (_scenario.basemapStyleUrl == null)
-          const Text('Bundled schematic map')
-        else if (_ready)
-          const Text('Offline map ready')
-        else if (_checking)
-          const Text('Checking offline map…')
-        else if (_downloading) ...[
-          const Text('Downloading map…'),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(value: _progress),
-        ] else if (_openingBasemap)
-          const Text('Opening offline map…')
-        else ...[
-          Text(
-            _downloadFailed
-                ? 'Could not prepare the offline map. Connect to Wi-Fi and try again.'
-                : 'Connect to Wi-Fi to download the basemap.',
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: _download,
-              child: Text(_downloadFailed ? 'Retry download' : 'Download map'),
+        Positioned(
+          top: safe.top + 8,
+          left: safe.left + 16,
+          right: sideWidth == 0 ? safe.right + 16 : null,
+          width: sideWidth > 0 ? sideWidth : null,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: KeyedSubtree(
+              key: _headerKey,
+              child: _surface(
+                context,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [widget.header, _mapControls(context)],
+                ),
+              ),
             ),
           ),
-        ],
+        ),
+        Positioned(
+          bottom: safe.bottom + 8,
+          left: sideWidth == 0 ? safe.left + 16 : null,
+          right: safe.right + 16,
+          width: sideWidth > 0 ? sideWidth : null,
+          child: KeyedSubtree(
+            key: _routePanelKey,
+            child: _surface(context, child: widget.routePanel),
+          ),
+        ),
       ],
     );
   }

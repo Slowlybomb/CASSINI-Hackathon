@@ -4,11 +4,11 @@ Build a civilian-facing flood demo for the iPhone 16 Pro Max. Show one area, one
 
 ## Current status
 
-The Kherson scenario and browser preview are merged. The scenario combines an observed historical flood footprint with a simulated closure, refuge, routes, and replay times. The Flutter app already loads the scenario and saves the active stage. All six scenario tests passed after the merge. The browser preview has satellite imagery options, and the Flutter screen still uses the scrolling layout with one basemap. Native map downloads and the physical iPhone rehearsal still need verification. [Scenario sources](assets/scenarios/flood_demo/sources.md)
+The Kherson scenario and browser preview are merged. The scenario combines an observed historical flood footprint with a simulated closure, refuge, routes, and replay times. Flutter loads the scenario, saves the active stage, and shows the road map behind edge controls. The full-screen layout was checked on the Pro Max simulator at standard and accessibility-medium text sizes. Satellite imagery in Flutter awaits the approved style. Native map downloads and the physical iPhone rehearsal still need verification. [Scenario sources](assets/scenarios/flood_demo/sources.md)
 
 ## Next tasks for Hleb
 
-- [ ] **Build the full-screen Flutter map.** Replace the scrolling screen with an edge-to-edge map and compact overlays in the safe areas. Reuse the existing replay, status, and details components. Keep the center clear, fit the route and refuge within the unobstructed area, and check that the next action is visible at normal and larger text sizes. Follow the [mobile design rules](DESIGN.md).
+- [x] **Build the full-screen Flutter map.** The edge-to-edge map and safe-area overlays replace the scrolling screen. The route, refuge, and replay action were visible at both simulator text sizes. Follow the [mobile design rules](DESIGN.md).
 - [ ] **Add the Map and Satellite control.** Build the control and unavailable state using the existing Kherson scenario. When Emin hands over the satellite style, wire it into MapLibre. Keep the camera, active route, refuge, and hazard overlays in place when switching modes. Show attribution for the active basemap.
 - [ ] **Verify offline downloads and the iPhone build.** Check that the iOS download path can meet the provider's limits before enabling downloads. OpenFreeMap requires at most 3,000 tiles and 50 MB per download, at most four parallel requests, and an app-identifying User-Agent. Check the road map first and keep the schematic and route available when a basemap is missing. Run the acceptance checks below on the iPhone 16 Pro Max. [OpenFreeMap terms](https://openfreemap.org/tos/)
 
@@ -22,11 +22,13 @@ Hleb can build the layout and mode control while Emin confirms imagery access an
 
 ## Data handoff
 
-- `scenario.json` defines the scenario ID and schema version, title, public basemap style URL, map bounds, supported zoom range, and two stages, `initial` and `closure`. Each stage lists the visible feature IDs, its active route ID, and the scenario update time in ISO 8601 UTC.
+- `scenario.json` defines the scenario ID and schema version, title, public road basemap style URL, map bounds, supported zoom range, and two stages, `initial` and `closure`. Each stage lists the visible feature IDs, its active route ID, and the scenario update time in ISO 8601 UTC. Set optional `satelliteStyleUrl` to the approved HTTPS MapLibre style URL for the same area and zoom range. The app keeps the road map available when this field is absent.
 - `features.geojson` is one GeoJSON FeatureCollection. Give each feature a stable ID and properties for `kind`, `label`, `source`, and `observedAt` in ISO 8601 UTC when known. Include a scenario start point, a demo refuge, both route lines, a bridge closure feature, and a flood footprint. Use longitude then latitude.
 - `sources.md` records where the basemap and scenario inputs came from, their attribution, and which features were simulated. The basemap provider must permit offline downloads. [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
 
-Use `start`, `refuge`, and `closure` for points, `route` for line strings, and `flood` for polygons or multipolygons. The optional `context` kind draws schematic lines. Bounds use `[west, south, east, north]`. Set `basemapStyleUrl` to `null` for schematic-only development or to an HTTPS style URL for a downloadable basemap.
+Use `start`, `refuge`, and `closure` for points, `route` for line strings, and `flood` for polygons or multipolygons. The optional `context` kind draws schematic lines. Bounds use `[west, south, east, north]`. Set `basemapStyleUrl` to `null` for a schematic-only scenario or to an HTTPS style URL for a road basemap.
+
+The app displays the configured road style online. Set `basemapDownloadEnabled` only after verifying that the tile provider permits downloads and the native client meets its limits. The app can still open an existing downloaded region for the same style and area.
 
 ## Prototype code layout
 

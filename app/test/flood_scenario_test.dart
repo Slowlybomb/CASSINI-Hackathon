@@ -34,6 +34,25 @@ void main() {
     expect(scenario.initial.features, isNot(contains(report)));
   });
 
+  test('accepts a satellite style without changing either route', () {
+    const style = 'https://example.com/satellite/style.json';
+    final configured = {...data, 'satelliteStyleUrl': style};
+    final scenario = FloodScenario.parse(jsonEncode(configured), features);
+
+    expect(scenario.satelliteStyleUrl, style);
+    expect(scenario.initial.route.id, stageData['initial']['activeRouteId']);
+    expect(scenario.closure.route.id, stageData['closure']['activeRouteId']);
+  });
+
+  test('keeps the road map and detour when satellite config is unusable', () {
+    final configured = {...data, 'satelliteStyleUrl': 'http://invalid/style'};
+    final scenario = FloodScenario.parse(jsonEncode(configured), features);
+
+    expect(scenario.satelliteStyleUrl, isNull);
+    expect(scenario.basemapStyleUrl, data['basemapStyleUrl']);
+    expect(scenario.closure.route.id, stageData['closure']['activeRouteId']);
+  });
+
   test('rejects a stage that references a missing route', () {
     final invalid = jsonDecode(manifest) as Map<String, dynamic>;
     invalid['stages']['closure']['activeRouteId'] = 'missing';
