@@ -9,31 +9,32 @@
 // its types come from the maplibre-gl npm package.
 type FilterSpecification = maplibregl.FilterSpecification;
 
-interface Bounds {
-  west: number;
-  south: number;
-  east: number;
-  north: number;
-}
+// Matches the data contract in app/PLAN.md and lib/flood_demo/flood_scenario.dart.
 
-interface Stage {
-  id: string;
+type StageId = 'initial' | 'closure';
+
+interface StageData {
   visibleFeatureIds: string[];
   activeRouteId: string;
   updatedAt: string;  // ISO 8601 UTC
 }
 
-interface Scenario {
-  schemaVersion: number;
-  id: string;
-  title: string;
-  basemap: { styleUrl: string; attribution: string };
-  bounds: Bounds;
-  zoom: { min: number; max: number };
-  stages: Stage[];
+interface Stage extends StageData {
+  id: StageId;
 }
 
-type FeatureKind = 'start' | 'refuge' | 'route' | 'closure' | 'flood_extent';
+interface Scenario {
+  id: string;
+  schemaVersion: number;
+  title: string;
+  basemapStyleUrl: string | null;  // null = no downloadable basemap
+  bounds: [west: number, south: number, east: number, north: number];
+  minZoom: number;
+  maxZoom: number;
+  stages: Record<StageId, StageData>;
+}
+
+type FeatureKind = 'start' | 'refuge' | 'route' | 'closure' | 'flood' | 'context';
 
 interface FeatureProperties {
   id: string;
@@ -68,6 +69,7 @@ const COLORS = {
   refuge: '#1a9e4b',
   start: '#222222',
   bounds: '#555555',
+  context: '#7a7a7a',
 };
 
 // Font must exist in the basemap style's glyphs (OpenFreeMap Liberty has Noto Sans).
@@ -92,14 +94,15 @@ const SATELLITE_BASEMAPS: SatelliteBasemap[] = [
   },
 ];
 
-// Layers that show scenario features, and which feature kind each one draws
-// (null = all Point features). Used to apply the stage filter to every layer.
-const FEATURE_LAYERS: Record<string, FeatureKind | null> = {
-  'flood': 'flood_extent',
-  'routes': 'route',
-  'closure': 'closure',
-  'closure-label': 'closure',
-  'points': null,
+// Layers that show scenario features, and which feature kinds each one draws.
+// Used to apply the stage filter to every layer.
+const FEATURE_LAYERS: Record<string, FeatureKind[]> = {
+  'flood': ['flood'],
+  'context': ['context'],
+  'routes': ['route'],
+  'closure': ['closure'],
+  'closure-label': ['closure'],
+  'points': ['start', 'refuge'],
 };
 
 // Layers that open a popup when clicked.
@@ -109,14 +112,25 @@ const CLICKABLE_LAYERS = ['flood', 'routes', 'closure', 'points'];
 // Map setup
 // ---------------------------------------------------------------------------
 
-const bounds = SCENARIO.bounds;
+const [west, south, east, north] = SCENARIO.bounds;
 
+const STAGES: Stage[] = (['initial', 'closure'] as const).map(
+  (id) => ({ id, ...SCENARIO.stages[id] }),
+);
+
+// Plain background when the scenario has no basemap (schematic development).
+const BLANK_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {},
+  layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#f2efe9' } }],
+};
+
+// MapLibre shows the basemap's attribution automatically from its style.
 const map = new maplibregl.Map({
   container: 'map',
-  style: SCENARIO.basemap.styleUrl,
-  bounds: [[bounds.west, bounds.south], [bounds.east, bounds.north]],
+  style: SCENARIO.basemapStyleUrl ?? BLANK_STYLE,
+  bounds: [[west, south], [east, north]],
   fitBoundsOptions: { padding: 40 },
-  attributionControl: { customAttribution: SCENARIO.basemap.attribution },
 });
 
 element('title').textContent = SCENARIO.title;
@@ -129,7 +143,7 @@ map.on('load', () => {
 
   createStageButtons();
   createBasemapButtons();
-  showStage(SCENARIO.stages[0]);
+  showStage(STAGES[0]);
 });
 
 // ---------------------------------------------------------------------------
@@ -156,11 +170,11 @@ function addSatelliteLayers(): void {
 
 function addBoundsLayer(): void {
   const outline: GeoJSON.Position[] = [
-    [bounds.west, bounds.south],
-    [bounds.east, bounds.south],
-    [bounds.east, bounds.north],
-    [bounds.west, bounds.north],
-    [bounds.west, bounds.south],
+    [west, south],
+    [east, south],
+    [east, north],
+    [west, north],
+    [west, south],
   ];
 
   map.addSource('bounds', {
@@ -213,12 +227,24 @@ function addFeatureLayers(): void {
   });
 
   map.addLayer({
-    id: 'closure',
+    id: 'context',
     type: 'line',
     source: 'features',
     paint: {
-      'line-color': COLORS.closure,
-      'line-width': 12,
+      'line-color': COLORS.context,
+      'line-width': 2,
+    },
+  });
+
+  map.addLayer({
+    id: 'closure',
+    type: 'circle',
+    source: 'features',
+    paint: {
+      'circle-radius': 10,
+      'circle-color': COLORS.closure,
+      'circle-stroke-color': 'white',
+      'circle-stroke-width': 3,
     },
   });
 
@@ -227,11 +253,11 @@ function addFeatureLayers(): void {
     type: 'symbol',
     source: 'features',
     layout: {
-      'symbol-placement': 'line-center',
       'text-field': ['get', 'label'],
       'text-font': LABEL_FONT,
       'text-size': 14,
-      'text-offset': [0, -1.4],
+      'text-anchor': 'bottom',
+      'text-offset': [0, -1.2],
       'text-keep-upright': true,
       'text-allow-overlap': true,
       'text-ignore-placement': true,
@@ -273,10 +299,8 @@ function showStage(stage: Stage | null): void {
 
   const isVisible: FilterSpecification = ['in', ['get', 'id'], ['literal', visibleIds]];
 
-  for (const [layerId, kind] of Object.entries(FEATURE_LAYERS)) {
-    const matchesLayer: FilterSpecification = kind
-      ? ['==', ['get', 'kind'], kind]
-      : ['==', ['geometry-type'], 'Point'];
+  for (const [layerId, kinds] of Object.entries(FEATURE_LAYERS)) {
+    const matchesLayer: FilterSpecification = ['in', ['get', 'kind'], ['literal', kinds]];
     map.setFilter(layerId, ['all', matchesLayer, isVisible]);
   }
 
@@ -288,7 +312,7 @@ function showStage(stage: Stage | null): void {
 }
 
 function createStageButtons(): void {
-  const choices: (Stage | null)[] = [...SCENARIO.stages, null];  // null = "all"
+  const choices: (Stage | null)[] = [...STAGES, null];  // null = "all"
   for (const stage of choices) {
     const id = stage ? stage.id : 'all';
     addButton('stage-buttons', id, id, () => showStage(stage));

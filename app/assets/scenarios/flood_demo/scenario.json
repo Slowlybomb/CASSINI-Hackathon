@@ -1,24 +1,18 @@
 {
-  "schemaVersion": 1,
   "id": "kherson-pankrativskyi-flood-demo",
+  "schemaVersion": 1,
   "title": "Flood demo: Kherson (simulated)",
-  "basemap": {
-    "styleUrl": "https://tiles.openfreemap.org/styles/liberty",
-    "attribution": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
-  },
-  "bounds": {
-    "west": 32.555,
-    "south": 46.595,
-    "east": 32.65,
-    "north": 46.655
-  },
-  "zoom": {
-    "min": 12,
-    "max": 16
-  },
-  "stages": [
-    {
-      "id": "initial",
+  "basemapStyleUrl": "https://tiles.openfreemap.org/styles/liberty",
+  "bounds": [
+    32.555,
+    46.595,
+    32.65,
+    46.655
+  ],
+  "minZoom": 12,
+  "maxZoom": 16,
+  "stages": {
+    "initial": {
       "visibleFeatureIds": [
         "start-zabalka",
         "refuge-demo",
@@ -28,8 +22,7 @@
       "activeRouteId": "route-initial",
       "updatedAt": "2023-06-07T14:00:00Z"
     },
-    {
-      "id": "closure",
+    "closure": {
       "visibleFeatureIds": [
         "start-zabalka",
         "refuge-demo",
@@ -40,5 +33,5 @@
       "activeRouteId": "route-detour",
       "updatedAt": "2023-06-07T16:30:00Z"
     }
-  ]
+  }
 }

@@ -658,21 +658,15 @@
         "id": "closure-pankrativskyi",
         "kind": "closure",
         "label": "Pankrativskyi Bridge closed (simulated)",
-        "source": "Simulated closure; bridge geometry from OpenStreetMap way 320663666",
+        "source": "Simulated closure; point at the centre of Pankrativskyi Bridge (OpenStreetMap way 320663666)",
         "simulated": true,
         "observedAt": "2023-06-07T16:30:00Z"
       },
       "geometry": {
-        "type": "LineString",
+        "type": "Point",
         "coordinates": [
-          [
-            32.60245,
-            46.64046
-          ],
-          [
-            32.60306,
-            46.64018
-          ]
+          32.602755,
+          46.64032
         ]
       }
     },
@@ -681,7 +675,7 @@
       "id": "flood-observed-iceye-20230607",
       "properties": {
         "id": "flood-observed-iceye-20230607",
-        "kind": "flood_extent",
+        "kind": "flood",
         "label": "Observed flood water, 7 June 2023 (ICEYE via UNOSAT)",
         "source": "UNOSAT FL20230606UKR, ICEYE_20230607_FloodExtent_KhersonskaOblast_UKR; ICEYE SAR acquisitions 12:18, 12:48 and 13:01 UTC; not field validated; clipped and simplified (~5 m) by SAOL team",
         "observedAt": "2023-06-07T13:01:00Z",

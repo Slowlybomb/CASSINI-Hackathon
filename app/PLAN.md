@@ -18,6 +18,8 @@ Hleb can start with a tiny synthetic fixture while Emin prepares the actual demo
 - `features.geojson` is one GeoJSON FeatureCollection. Give each feature a stable ID and properties for `kind`, `label`, `source`, and `observedAt` in ISO 8601 UTC when known. Include a scenario start point, a demo refuge, both route lines, a bridge closure feature, and a flood footprint. Use longitude then latitude.
 - `sources.md` records where the basemap and scenario inputs came from, their attribution, and which features were simulated. The basemap provider must permit offline downloads. [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
 
+Use `start`, `refuge`, and `closure` for points, `route` for line strings, and `flood` for polygons or multipolygons. The optional `context` kind draws schematic lines. Bounds use `[west, south, east, north]`. Set `basemapStyleUrl` to `null` for schematic-only development or to an HTTPS style URL for a downloadable basemap.
+
 ## Prototype code layout
 
 - `lib/main.dart` starts the app and opens the flood demo.

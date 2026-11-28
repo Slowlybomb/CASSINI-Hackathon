@@ -7,6 +7,20 @@
 **Project:** CASSINI Hackathon 2026 — Space-enabled crisis response and civil resilience  
 **Status:** Hackathon prototype / proposed architecture
 
+## Team
+
+| Team member | Role or background | Project work |
+| --- | --- | --- |
+| Brandon | Hardware | Hardware |
+| Ady | AI and ML engineer | |
+| Hleb | Computer science | Flutter app, offline map, and iPhone integration |
+| Emin | Computer science | Flood scenario, route data, map attribution, and demo walkthrough |
+| Elizabeth Wallace | Mechanical engineer, strong in math | |
+| Hasmina Juthy | Business | |
+| Chiara | Software engineering and AI/ML enthusiast | |
+
+The team has eight members. The [mobile app plan](app/PLAN.md) has the detailed handoff between Hleb and Emin.
+
 ## Overview
 
 SAOL is a disaster-response system that combines ground-based environmental monitoring, satellite IoT communication, Earth observation and risk-aware routing to help emergency services and civilians respond to natural disasters.
@@ -93,7 +107,7 @@ The CASSINI Hackathon tools page lists the following resources for participants.
 | ESA APEx Algorithm Catalogue | Find ready-to-use Earth observation algorithms. |
 | CASSINI GitHub repository | Review code shared by previous hackathon participants. |
 
-Programming languages, backend frameworks and other implementation choices have not yet been selected. The team can choose them after reviewing the data and tools available through the event and confirming the prototype requirements.
+The civilian phone prototype uses Flutter and MapLibre for an iPhone flood demo. The current build uses a simulated scenario. See the [mobile app workspace](app/README.md) for setup and its implementation plan. Backend framework selection remains open.
 
 ## Scope and limitations
 
