@@ -53,4 +53,6 @@ flutter run --release -d DEVICE_ID
 
 If iOS asks you to trust the developer profile, open **Settings → General → VPN & Device Management** on the iPhone, select the developer profile, and tap **Trust**. Then open **SAOL** from the Home Screen.
 
+If the map stays blank after switching between simulator and iPhone builds and the log mentions `objective_c.framework`, run `flutter clean` and build again.
+
 See [PLAN.md](PLAN.md) for the scenario data contract and [DESIGN.md](DESIGN.md) for the map and accessibility rules.
