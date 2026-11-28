@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a8141f"/>
+      <stop offset="0.55" stop-color="#6b0812"/>
+      <stop offset="1" stop-color="#2a0206"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+    <!-- one arm + hand, wrist at origin, arm extends to +x, hand wraps down over the other arm -->
+    <path id="arm" d="M420,-80 C300,-82 120,-66 36,-54 C22,-52 10,-51 0,-50 L0,4 C14,6 40,10 70,14 C200,24 320,28 420,28 Z"/>
+    <path id="hand" d="M6,-51 C-20,-60 -62,-66 -98,-60 C-120,-56 -130,-40 -130,-20 L-130,56 A11,11 0 0 0 -108,56 L-108,63 A11,11 0 0 0 -86,63 L-86,59 A11,11 0 0 0 -64,59 L-64,48 A10,10 0 0 0 -44,48 L-44,30 C-38,14 -18,6 6,5 Z"/>
+    <g id="cuts" fill="none" stroke="#5c0610" stroke-width="4.5" stroke-linecap="round">
+      <path d="M-108,6 L-108,60"/>
+      <path d="M-86,4 L-86,62"/>
+      <path d="M-64,6 L-64,52"/>
+    </g>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g clip-path="url(#tile)">
+    <g transform="translate(256 256) rotate(-56) scale(1.22)" fill="#ffffff" stroke="#5c0610" stroke-width="6" stroke-linejoin="round">
+      <use href="#arm" transform="rotate(180)"/>
+      <use href="#arm"/>
+      <use href="#hand" transform="rotate(180)"/>
+      <use href="#cuts" transform="rotate(180)"/>
+      <use href="#hand"/>
+      <use href="#cuts"/>
+    </g>
+  </g>
+</svg>
