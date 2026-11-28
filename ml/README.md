@@ -1,4 +1,6 @@
-# SAOL machine learning: hazard detection from Earth observation
+﻿# SAOL machine learning: hazard detection from Earth observation
+
+> **New here?** Read [HOW_IT_WORKS.md](HOW_IT_WORKS.md) for a plain-language explanation of every model.
 
 This folder holds the AI side of SAOL: models that turn satellite images into hazard maps (burnt land, floodwater), which the routing then avoids. Every model was trained on real satellite data with official labels, plus synthetic variants, and was **tested only on a real disaster it never saw during training**.
 
@@ -6,11 +8,11 @@ This folder holds the AI side of SAOL: models that turn satellite images into ha
 
 | Model | Folder | Detects | Input | Tested on (unseen) | Score |
 | --- | --- | --- | --- | --- | --- |
-| `fire_s2` | `models/` ✅ | burnt area | Sentinel-2 false colour (B12, B08, B04), 10 m | West Spain wildfire, Aug 2025 (Copernicus EMS EMSR837) | burnt F1 **0.85** (IoU 0.74) |
-| `water_s2` | `models/` ✅ | water on land | Sentinel-2 false colour, 10 m | Emilia-Romagna flood, May 2023 (EMSR659) | flood F1 **0.65** (before/after change) |
-| `water_s2_v2` | `models/` ✅ | water on land | Sentinel-2 6 bands + MNDWI + NDWI | same flood | flood F1 0.60 (precision 0.85, recall 0.47) |
-| **`water_s2` + `water_s2_v2` averaged** | `flood_ensemble.py` ⭐ | **flooded land** | Sentinel-2 6-band, before + after | same flood | **flood F1 0.69** (precision 0.76, recall 0.62) |
-| `bridges` | `models_experimental/` 🧪 | bridge intact / destroyed | 0.5 m RGB chip | 17 real bridges, Derna, Libya, 2023 (EMSR696) | destroyed F1 **0.00**: demo only |
+| `fire_s2` | `models/` âœ… | burnt area | Sentinel-2 false colour (B12, B08, B04), 10 m | West Spain wildfire, Aug 2025 (Copernicus EMS EMSR837) | burnt F1 **0.85** (IoU 0.74) |
+| `water_s2` | `models/` âœ… | water on land | Sentinel-2 false colour, 10 m | Emilia-Romagna flood, May 2023 (EMSR659) | flood F1 **0.65** (before/after change) |
+| `water_s2_v2` | `models/` âœ… | water on land | Sentinel-2 6 bands + MNDWI + NDWI | same flood | flood F1 0.60 (precision 0.85, recall 0.47) |
+| **`water_s2` + `water_s2_v2` averaged** | `flood_ensemble.py` â­ | **flooded land** | Sentinel-2 6-band, before + after | same flood | **flood F1 0.69** (precision 0.76, recall 0.62) |
+| `bridges` | `models_experimental/` ðŸ§ª | bridge intact / destroyed | 0.5 m RGB chip | 17 real bridges, Derna, Libya, 2023 (EMSR696) | destroyed F1 **0.00**: demo only |
 
 F1 runs from 0 to 1: 1 is a perfect match with the official map, 0 means nothing was matched.
 
@@ -41,7 +43,7 @@ These maps rate each 30 m pixel by how likely it is to burn or flood, using cond
 | Map | Risk factors (Copernicus Sentinel-2 + Copernicus DEM) | Live trigger from sensors | Validation on real events | Result |
 | --- | --- | --- | --- | --- |
 | **Flood risk** | low height above the nearest water, low ground within 1 km and 3 km, flat land, low elevation | rain (mm/24 h), soil saturation, water rising at the station | 11 real floods (UNOSAT and Copernicus EMS maps) | mean AUC **0.82**; the riskiest 20% of the map holds **58%** of what flooded (random: 20%) |
-| **Wildfire risk** | dry vegetation (low NDMI moisture index), dry surroundings, fuel amount (NDVI), slope, NBR | temperature, humidity, wind → Fosberg Fire Weather Index | 4 real fires (Copernicus EMS) | mean AUC **0.62**; the riskiest 20% holds **27%** of what burnt. A weak signal, because where a fire spreads also depends on ignition and wind |
+| **Wildfire risk** | dry vegetation (low NDMI moisture index), dry surroundings, fuel amount (NDVI), slope, NBR | temperature, humidity, wind â†’ Fosberg Fire Weather Index | 4 real fires (Copernicus EMS) | mean AUC **0.62**; the riskiest 20% holds **27%** of what burnt. A weak signal, because where a fire spreads also depends on ignition and wind |
 
 AUC runs from 0.5 (no better than random) to 1.0 (perfect ranking).
 
@@ -67,9 +69,9 @@ All satellite data comes from the Copernicus Data Space Ecosystem through openEO
 | Script | Purpose |
 | --- | --- |
 | `common.py` | Case-study areas and dates (Kakhovka, Valencia). |
-| `01`–`02` | Sentinel-1 download and a first flood check. |
+| `01`â€“`02` | Sentinel-1 download and a first flood check. |
 | `03` | OpenStreetMap roads and hospitals. |
-| `05`–`06` | FlyPix-ready images, Sentinel-2 true colour. |
+| `05`â€“`06` | FlyPix-ready images, Sentinel-2 true colour. |
 | `07` | Training-data pack for Kakhovka and Valencia: Sentinel-1/2, DEM, OSM, UNOSAT labels. |
 | `08` | Bridges and road status. |
 | `09` | Maxar Open Data 0.5 m crops. |
@@ -93,7 +95,7 @@ To retrain:
 
 ## Credits and licences
 
-- Contains modified Copernicus Sentinel data, 2022–2026.
+- Contains modified Copernicus Sentinel data, 2022â€“2026.
 - Labels: UNOSAT (FL20230606UKR) and the Copernicus Emergency Management Service (EMSR659, 675, 686, 695, 696, 798, 837).
 - Maxar Open Data is licensed CC BY-NC 4.0. The `bridges` model was trained on it and is for non-commercial use only.
-- © OpenStreetMap contributors.
+- Â© OpenStreetMap contributors.
