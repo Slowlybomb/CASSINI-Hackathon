@@ -1,0 +1,11 @@
+{
+    "region": "malaga",
+    "bbox": [-4.69546, 36.48954, -4.13582, 36.94010],
+    "start_date": "2023-05-20",
+    "end_date": "2023-06-09",
+    "collection": "sentinel-1-grd",
+    "image_type": "VV",
+    "width": 1024,
+    "height": 1024,
+    "format": "tiff"
+}
