@@ -26,6 +26,14 @@ The models produce georeferenced rasters and, for flood and burned-area detectio
 4. **Water becomes flood.** Rivers and lakes are always water. The flood is **the water in the after image that was land in the before image**.
 5. **Output.** A flood mask (GeoTIFF, 10 m), flood outlines (GeoJSON), the flooded area in km², and a before / after / result preview image.
 
+6. **False-positive filters (on by default).** A detected flood pixel is kept only if all four checks pass:
+   - It also looks like water by its spectrum: MNDWI after the event is above −0.1, and MNDWI rose by more than 0.15 since the before image. This removes dark fields, burn scars, asphalt and shadows.
+   - It is not on the edge of a cloud-masked or no-data area.
+   - It belongs to a patch of at least 0.5 ha. This removes speckle.
+   - If a DEM is supplied with `--dem`, it is not on ground steeper than 8°, where water cannot stand.
+
+   On 10 Sentinel-2 scene pairs with no flood (wildfires and earthquakes), the filters cut false flood from 0.33 km² to 0.02 km². On the Villablino pair, 128 false patches fell to 0. On Emilia-Romagna, precision rose from 0.76 to 0.82 and F1 moved from 0.69 to 0.68. Use `--no-filters` to see the raw model output.
+
 **Result on a flood it never saw** (Emilia-Romagna, Italy, 2023), compared with the official Copernicus EMS flood map:
 
 | Model | F1 | Precision | Recall |

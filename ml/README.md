@@ -29,7 +29,7 @@ python ml/predict.py fire_s2  sentinel2_falsecolor.tif          # -> *_fire_s2_m
 python ml/flood_test.py before_falsecolor.tif after_falsecolor.tif myarea
 #   -> myarea_flood.tif (1 = flooded land), myarea_flood.geojson, myarea_flood_preview.png
 python ml/make_inputs.py s2 s2_6band.tif falsecolor.tif         # raw Sentinel-2 6-band -> model input
-python ml/flood_ensemble.py before_6band.tif after_6band.tif myarea   # best flood map (v1 + v2 averaged)
+python ml/flood_ensemble.py before_6band.tif after_6band.tif myarea [--dem dem.tif]   # best flood map (v1 + v2 averaged, false-positive filters on)
 ```
 
 - Inputs are 3-band 8-bit GeoTIFFs.

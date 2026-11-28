@@ -6,13 +6,18 @@
 Inputs: Sentinel-2 L2A 6-band GeoTIFFs (B02,B03,B04,B08,B11,B12; reflectance 0-1 or 0-10000), as written by the pipeline.
 Model v1 (water_s2) sees false colour; v2 (water_s2_v2) sees all 6 bands + MNDWI + NDWI; their water probabilities are averaged.
 Test on the unseen Emilia-Romagna flood: ensemble F1 0.685 (v1 alone 0.645, v2 alone 0.601).
-Writes myarea_flood.tif, myarea_flood.geojson, myarea_flood_preview.png. Needs numpy, rasterio, onnxruntime, pillow.
+False-positive filters (on by default, see clean_flood): a flood pixel must also LOOK like new water (MNDWI after > -0.1
+and a rise of > 0.15 since before), must not touch a masked/no-data edge, and must belong to an area of at least 0.5 ha.
+With --dem dem.tif, steep ground (slope > 8 deg), where floodwater cannot stand, is removed too.
+On 10 scenes with NO flood (fires, earthquakes) this cut false flood from 0.33 to 0.02 km2; Emilia-Romagna F1 0.69 -> 0.68.
+Writes myarea_flood.tif, myarea_flood.geojson, myarea_flood_preview.png. Needs numpy, scipy, rasterio, onnxruntime, pillow.
 """
 import os, sys, glob, json
 import numpy as np, rasterio, onnxruntime as ort
 from rasterio import features
 from rasterio.warp import reproject, Resampling, transform_geom
 from PIL import Image
+from scipy import ndimage
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from predict import load, norm
@@ -61,7 +66,31 @@ def water(r, s1, c1, s2):
     p2 = sliding(v2, features8(r))
     return (p1 + p2) / 2
 
-def run(before, after, name):
+def _idx(a, b):
+    with np.errstate(all="ignore"): return np.nan_to_num((a - b) / (a + b))
+
+def clean_flood(flood, a, b, valid, res, dem=None, min_area_ha=0.5, mndwi_min=-0.1, mndwi_rise=0.15, edge_px=4, max_slope=8.0):
+    """Remove detections that are unlikely to be real floodwater (see module docstring)."""
+    m_after, m_before = _idx(a[1], a[4]), _idx(b[1], b[4])                    # MNDWI = (green - SWIR1) / (green + SWIR1)
+    flood = flood & (m_after > mndwi_min) & ((m_after - m_before) > mndwi_rise)  # must look like water, and newly so
+    flood &= ~ndimage.binary_dilation(~valid, iterations=edge_px)               # not on cloud-mask / no-data edges
+    if dem is not None:
+        gy, gx = np.gradient(dem, abs(res) ** 0.5)
+        flood &= np.degrees(np.arctan(np.hypot(gx, gy))) <= max_slope           # water does not stand on steep slopes
+    flood = ndimage.binary_opening(flood, iterations=1)                         # drop single-pixel speckle
+    lab, n = ndimage.label(flood)
+    if n:
+        sizes = ndimage.sum(flood, lab, range(1, n + 1))
+        flood = np.isin(lab, np.flatnonzero(sizes * res >= min_area_ha * 10000) + 1)
+    return flood
+
+def read_dem(path, ref):
+    tr, crs, h, w, _ = ref; d = np.full((h, w), np.nan, np.float32)
+    with rasterio.open(path) as s:
+        reproject(s.read(1).astype(np.float32), d, src_transform=s.transform, src_crs=s.crs, dst_transform=tr, dst_crs=crs, resampling=Resampling.bilinear)
+    return np.nan_to_num(d, nan=float(np.nanmedian(d)))
+
+def run(before, after, name, dem=None, filters=True, min_area_ha=0.5):
     a, ref = read6(after); b, _ = read6(before, ref); tr, crs, h, w, prof = ref
     valid = (a.sum(0) > 0) & (b.sum(0) > 0)
     if not valid.any():
@@ -69,6 +98,8 @@ def run(before, after, name):
     s1, c1 = load("water_s2"); s2 = ort.InferenceSession(f"{HERE}/models/water_s2_v2.onnx", providers=["CPUExecutionProvider"])
     wa, wb = water(a, s1, c1, s2) > 0.5, water(b, s1, c1, s2) > 0.5
     flood = wa & ~wb & valid; res = abs(tr.a * tr.e)
+    if filters:
+        flood = clean_flood(flood, a, b, valid, res, read_dem(dem, ref) if dem else None, min_area_ha)
     p = {k: v for k, v in prof.items() if k != "photometric"}; p.update(count=1, dtype="uint8", nodata=None, compress="deflate")
     with rasterio.open(f"{name}_flood.tif", "w", **p) as d: d.write(flood.astype("uint8"), 1)
     feats = [{"type": "Feature", "properties": {"class": "flooded_land"}, "geometry": transform_geom(crs, "EPSG:4326", g)}
@@ -93,4 +124,11 @@ if __name__ == "__main__":
         tp = (flood & t).sum(); fp = (flood & ~t).sum(); fn = (~flood & t).sum(); P, R = tp / max(tp + fp, 1), tp / max(tp + fn, 1)
         print(f"vs official Copernicus EMS flood map: precision {P:.2f} recall {R:.2f} F1 {2*P*R/max(P+R,1e-9):.2f}")
     else:
-        run(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "result")
+        import argparse
+        ap = argparse.ArgumentParser(description="Flood = land in BEFORE that is water in AFTER")
+        ap.add_argument("before"); ap.add_argument("after"); ap.add_argument("name", nargs="?", default="result")
+        ap.add_argument("--dem", help="optional elevation GeoTIFF: removes detections on steep slopes")
+        ap.add_argument("--min-area-ha", type=float, default=0.5, help="smallest flood patch kept (hectares)")
+        ap.add_argument("--no-filters", action="store_true", help="raw model output, without the false-positive filters")
+        a = ap.parse_args()
+        run(a.before, a.after, a.name, dem=a.dem, filters=not a.no_filters, min_area_ha=a.min_area_ha)
