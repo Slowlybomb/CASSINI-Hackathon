@@ -8,6 +8,8 @@ The API and database behind SAOL. Authorities create and update **refuges** and 
 
 ## Run it
 
+To run it for a demo, use **`server/run.sh`**: it restarts the server (putting the bridge suggestions back up for review) and loads the data the first time. See **[RUNNING.md](RUNNING.md)** for setup, the manual steps and troubleshooting.
+
 ```sh
 npm install     # type-checking tools only
 npm start       # http://localhost:8787, reachable from phones on the same Wi-Fi
@@ -182,6 +184,7 @@ Each listening app receives `event: call` with `data: { "id", "message", "at", "
 ## Code layout
 
 ```
+run.sh           starts or restarts the server for a demo, loading data the first time
 src/
   main.ts        starts the server
   auth.ts        the authority key for changes
