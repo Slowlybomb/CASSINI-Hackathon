@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 /// How far each part of the system is in this prototype.
 enum _Status {
   working('Working on this phone'),
-  observed('Observed data'),
-  simulated('Simulated in this replay'),
+  live('Connected · live updates'),
+  connected('Connected'),
+  notConnected('Not connected'),
   inProgress('In development');
 
   const _Status(this.label);
@@ -20,64 +21,75 @@ class _Step {
   final _Status status;
 }
 
-// Keep these statuses honest: say "Simulated" until a link has been tested
-// end to end, and never call a report satellite-delivered before Kinéis
-// delivery has been verified.
-const _steps = [
-  _Step(
+// Keep these statuses honest: never call a report satellite-delivered
+// before Kinéis delivery has been verified end to end.
+List<_Step> _steps(_Status server) => [
+  const _Step(
     Icons.sensors,
     'Field sensor',
     'Measures water, light and temperature at critical infrastructure such '
         'as bridges.',
     _Status.inProgress,
   ),
-  _Step(
+  const _Step(
     Icons.router_outlined,
     'Emergency Communicator',
     'An ESP32 with a Kinéis KIM1 satellite module receives sensor reports '
         'over Bluetooth.',
     _Status.inProgress,
   ),
-  _Step(
+  const _Step(
     Icons.satellite_alt_outlined,
     'Kinéis satellite network',
-    'Carries compact reports out of the area when mobile networks and the '
-        'internet are down. The bridge closure in this replay stands in for '
-        'such a report.',
-    _Status.simulated,
+    'Will carry compact field reports out of the area when mobile networks '
+        'and the internet are down. Not yet tested end to end.',
+    _Status.inProgress,
   ),
-  _Step(
+  const _Step(
     Icons.public,
-    'Earth observation',
-    'ICEYE radar flood extent from 7 June 2023 (via UNOSAT) and Copernicus '
-        'Sentinel-2 imagery (EOxCloudless 2023).',
-    _Status.observed,
-  ),
-  _Step(
-    Icons.alt_route,
-    'Hazard mapping and routing',
-    'Combines field reports with satellite data to choose lower-risk routes '
-        'to refuges. The routes here are prepared in advance; AI-assisted '
-        'hazard detection is being built.',
-    _Status.simulated,
+    'Earth observation and routing',
+    'Copernicus Sentinel-2 imagery and radar flood maps, combined with field '
+        'reports to find hazards and lower-risk routes. AI-assisted hazard '
+        'detection is being built.',
+    _Status.inProgress,
   ),
   _Step(
     Icons.dashboard_outlined,
     'Emergency services dashboard',
-    'Shows the same hazards and routes to the authorities coordinating the '
-        'response.',
-    _Status.inProgress,
+    'Authorities add refuges and incidents. They reach this phone through '
+        'the SAOL server.',
+    server == _Status.notConnected ? _Status.notConnected : _Status.connected,
   ),
   _Step(
+    Icons.dns_outlined,
+    'SAOL server',
+    'Stores refuges and incidents. The phone downloads changes whenever it '
+        'has a connection and is told about new ones instantly while online.',
+    server,
+  ),
+  const _Step(
     Icons.phone_iphone,
     'This phone',
-    'Saved road and satellite maps, the route, and hazard details keep '
-        'working without any connection.',
+    'Keeps the last refuges and incidents, and the saved road and satellite '
+        'maps, working without any connection.',
     _Status.working,
   ),
 ];
 
-void showHowItWorks(BuildContext context) {
+/// [connected] is whether the last sync with the server worked; [live] is
+/// whether its event stream is open.
+void showHowItWorks(
+  BuildContext context, {
+  required bool connected,
+  required bool live,
+}) {
+  final steps = _steps(
+    live
+        ? _Status.live
+        : connected
+        ? _Status.connected
+        : _Status.notConnected,
+  );
   showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -98,13 +110,13 @@ void showHowItWorks(BuildContext context) {
               Text('How SAOL works', style: theme.textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(
-                'From a sensor in the flood zone to a route on a phone, '
-                'without relying on ground networks.',
+                'From a sensor in the flood zone to refuges and hazards on '
+                'a phone, without relying on ground networks.',
                 style: muted,
               ),
               const SizedBox(height: 16),
-              for (final (index, step) in _steps.indexed)
-                _StepRow(step: step, last: index == _steps.length - 1),
+              for (final (index, step) in steps.indexed)
+                _StepRow(step: step, last: index == steps.length - 1),
               const SizedBox(height: 8),
               Text(
                 'Routes are decision support. Follow official emergency '
@@ -128,7 +140,8 @@ class _StepRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final working = step.status == _Status.working;
+    final working =
+        step.status == _Status.working || step.status == _Status.live;
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -210,17 +223,23 @@ class _StatusChip extends StatelessWidget {
         const Color(0xFFF2F2F2),
         Colors.black,
       ),
-      _Status.observed => (
-        Icons.radar,
-        null,
-        const Color(0xFF4D8FD1),
-        const Color(0xFFB9D4F0),
+      _Status.live => (
+        Icons.bolt,
+        const Color(0xFFF2F2F2),
+        const Color(0xFFF2F2F2),
+        Colors.black,
       ),
-      _Status.simulated => (
-        Icons.science_outlined,
+      _Status.connected => (
+        Icons.cloud_done_outlined,
+        null,
+        const Color(0xFFD0D0D0),
+        const Color(0xFFF2F2F2),
+      ),
+      _Status.notConnected => (
+        Icons.cloud_off_outlined,
         null,
         const Color(0xFF5A5A5A),
-        const Color(0xFFD0D0D0),
+        const Color(0xFFA8A8A8),
       ),
       _Status.inProgress => (
         Icons.construction,

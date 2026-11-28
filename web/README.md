@@ -4,7 +4,7 @@ A web dashboard for authorities to follow a disaster: where the hazards are, wha
 
 ## Run it
 
-Needs Node.js 20 or later, and the [SAOL server](../server/README.md) for refuges and incidents. In two terminals:
+Use Node.js 24 or later with the [SAOL server](../server/README.md). Open two terminals.
 
 ```sh
 cd server && npm start     # API on http://localhost:8787
@@ -20,7 +20,9 @@ npm run build      # type check and production build
 
 ## What it shows
 
-The dashboard opens **live**. The simulated field feed runs on the incident's own timeline (7 June 2023, 1 incident minute per second), so the observed flood keeps its real date. Refuges and incidents come from the server with their real times, and always show their current state.
+The dashboard opens on an interactive satellite globe centered on Kherson. Drag to rotate the globe. Select the **Kherson flood** map pin or the matching camera button to fly into the affected area, and use **Globe** to zoom back out. Switch between **Map** and **Satellite** without moving the camera. The basemaps need an internet connection.
+
+The simulated field feed runs on the incident's own timeline (7 June 2023, one incident minute per second). The bundled flood keeps its observation time on that timeline. Published flood areas appear alongside it in the live view, with their own observation times and sources. Refuges and incidents always show the latest server state, including when you look back at the simulated timeline.
 
 | Area | Contents |
 | --- | --- |
@@ -46,7 +48,8 @@ Nothing reaches the server, or the phones, until you save. When the server can't
 
 | Data | Source | Status |
 | --- | --- | --- |
-| Observed flood | `app/assets/scenarios/flood_demo/`, shared with the phone app, never copied | Observed (UNOSAT / ICEYE, 7 June 2023). The scenario's simulated refuge, closure, routes and starting point belong to the phone app's demo and aren't shown here. |
+| Bundled flood | `app/assets/scenarios/flood_demo/`, read in place | Observed by UNOSAT / ICEYE on 7 June 2023. |
+| Published flood areas | The [SAOL server](../server/README.md) | Shown in the live dashboard and shared with phones. An imported copy of the bundled survey takes its place in the live view. |
 | Incidents and refuges | The [SAOL server](../server/README.md) | Entered by authorities; shared with phones |
 | Field reports | [`src/feed/stations.ts`](src/feed/stations.ts): three stations reporting every 10 incident minutes | **Simulated.** Delivery shows as "Simulated satellite relay" until Kinéis delivery is verified. |
 | AI estimates | `data/estimates/*.geojson` | None yet. See [data/estimates/README.md](data/estimates/README.md). |
@@ -69,6 +72,6 @@ test/        Vitest specs
 data/        AI estimates (input data, not code)
 ```
 
-Validation follows the phone app's parser (`app/lib/flood_demo/flood_scenario.dart`), so a scenario file that one app accepts works in the other. The dashboard also accepts hazard kinds the contract doesn't name yet, such as `fire` or `smoke`, and lists them as other hazards.
+Validation follows the scenario format the phone app used before it switched to server data (now validated per feature in `app/lib/data/map_feature.dart`). The dashboard also accepts hazard kinds the contract doesn't name yet, such as `fire` or `smoke`, and lists them as other hazards.
 
 Routes are decision support. Follow official emergency instructions.

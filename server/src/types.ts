@@ -55,7 +55,27 @@ export interface Incident extends RecordMeta {
   reportedAt: string;
 }
 
+/** Geometry a flood area can have: one area, or several separate areas. */
+export type FloodGeometry =
+  | { type: 'Polygon'; coordinates: Position[][] }
+  | { type: 'MultiPolygon'; coordinates: Position[][][] };
+
+/** Land under water, observed by satellite, drone or people on the ground. */
+export interface FloodArea extends RecordMeta {
+  name: string;
+  geometry: FloodGeometry;
+  /** Where the outline came from, e.g. "UNOSAT, ICEYE radar 7 June 2023". */
+  source: string;
+  /** When the water was observed. Defaults to the time it was created. */
+  observedAt: string;
+  /** Credit the data license requires, shown on the map. */
+  attribution: string | null;
+}
+
 export type RefugeInput = Pick<Refuge, 'name' | 'position' | 'capacity' | 'status'>;
 export type IncidentInput = Pick<Incident, 'type' | 'severity' | 'status' | 'title' | 'description' | 'geometry'> & {
   reportedAt?: string;
+};
+export type FloodAreaInput = Pick<FloodArea, 'name' | 'geometry' | 'source' | 'attribution'> & {
+  observedAt?: string;
 };

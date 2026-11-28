@@ -14,6 +14,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ServerDiscovery") {
+      ServerDiscovery.register(with: registrar)
+    }
   }
 
   /// Routes all MapLibre requests through MapNetworkProtocol. MapLibre copies

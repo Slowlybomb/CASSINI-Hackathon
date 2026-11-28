@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'flood_demo/flood_demo_screen.dart';
+import 'hazard_map/hazard_map_screen.dart';
 
 void main() => runApp(const SaolApp());
 
@@ -37,6 +37,6 @@ class SaolApp extends StatelessWidget {
         labelSmall: TextStyle(fontSize: 10, letterSpacing: 0),
       ),
     ),
-    home: const FloodDemoScreen(),
+    home: const HazardMapScreen(),
   );
 }

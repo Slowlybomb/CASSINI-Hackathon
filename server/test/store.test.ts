@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Store } from '../src/store.ts';
 import type { IncidentInput } from '../src/types.ts';
 
@@ -66,5 +70,44 @@ describe('Store', () => {
     store.updateRefuge(refuge.id, { name: 'B' });
     store.deleteRefuge(refuge.id);
     assert.deepEqual(seen, [1, 2, 3]);
+  });
+});
+
+describe('database upgrade', () => {
+  it('adds flood areas to a version 1 database and keeps its refuges', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'saol-'));
+    const path = join(dir, 'saol.db');
+    try {
+      // A database as the first server version left it.
+      const old = new DatabaseSync(path);
+      old.exec(`
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+        INSERT INTO meta (key, value) VALUES ('revision', 1);
+        CREATE TABLE refuges (id TEXT PRIMARY KEY, name TEXT NOT NULL, lon REAL NOT NULL, lat REAL NOT NULL,
+          capacity INTEGER, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+          deleted_at TEXT, revision INTEGER NOT NULL);
+        CREATE TABLE incidents (id TEXT PRIMARY KEY, type TEXT NOT NULL, severity TEXT NOT NULL, status TEXT NOT NULL,
+          title TEXT NOT NULL, description TEXT NOT NULL, geometry TEXT NOT NULL, reported_at TEXT NOT NULL,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, revision INTEGER NOT NULL);
+        INSERT INTO refuges VALUES ('r1', 'School No. 12', 32.61, 46.64, 400, 'open',
+          '2026-11-28T10:00:00Z', '2026-11-28T10:00:00Z', NULL, 1);
+        PRAGMA user_version = 1;
+      `);
+      old.close();
+
+      const store = new Store(path);
+      assert.equal(store.listRefuges()[0].name, 'School No. 12');
+      const flood = store.createFloodArea({
+        name: 'Riverbank',
+        geometry: { type: 'Polygon', coordinates: [[[32.6, 46.6], [32.61, 46.6], [32.61, 46.61], [32.6, 46.6]]] },
+        source: 'Drone survey',
+        attribution: null,
+      });
+      assert.equal(store.revision(), 2);
+      assert.deepEqual(store.changesSince(1).floodAreas.map((f) => f.id), [flood.id]);
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

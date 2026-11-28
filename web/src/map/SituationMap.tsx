@@ -27,10 +27,7 @@ export type Selection =
   | { type: 'incident'; id: string };
 
 /** A request to move the camera, e.g. after picking a row in a panel. */
-export interface FocusRequest {
-  bounds: [number, number, number, number];
-  nonce: number;
-}
+export type FocusRequest = { type: 'globe' } | { type: 'area'; bounds: [number, number, number, number] };
 
 interface Props {
   scenario: Scenario;
@@ -41,8 +38,8 @@ interface Props {
   basemap: Basemap | null;
   selection: Selection | null;
   focus: FocusRequest | null;
-  /** Space the side panels cover, so the camera frames the visible map. */
-  padding: { top: number; bottom: number; left: number; right: number };
+  reportsOpen: boolean;
+  onFocusScenario(): void;
   onSelect(selection: Selection | null): void;
   onMapClick(position: Position): void;
   onFinishDraft(): void;
@@ -52,11 +49,20 @@ interface Props {
 
 // Below this zoom, marker chips are hidden so markers don't pile up.
 const CHIP_MIN_ZOOM = 13;
+const SCENARIO_PIN_MAX_ZOOM = 5;
+
+function cameraPadding(element: HTMLElement, reportsOpen: boolean) {
+  // The compact layout shows one dismissible panel, with the camera centered underneath.
+  if (element.clientWidth <= 760) return { top: 118, bottom: 76, left: 20, right: 20 };
+  const panel = Math.min(320, Math.floor(element.clientWidth * 0.32)) + 32;
+  return { top: 88, bottom: 76, left: panel, right: reportsOpen ? panel : 72 };
+}
 
 export function SituationMap(props: Props) {
   const { scenario, situation, refuges, incidents, draft, basemap, selection, focus } = props;
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
+  const resetCamera = useRef<(() => void) | null>(null);
   const markers = useRef<Marker[]>([]);
   const currentStyle = useRef(basemap?.style ?? BLANK_STYLE);
 
@@ -77,21 +83,46 @@ export function SituationMap(props: Props) {
     const element = container.current;
     if (!element) return;
     const [west, south, east, north] = scenario.manifest.bounds;
+    const location: Position = [(west + east) / 2, (south + north) / 2];
+    const globeCamera = () => ({
+      center: location,
+      zoom: Math.log2(Math.min(element.clientHeight, element.clientWidth) / 330),
+      pitch: 0,
+      bearing: 0,
+      padding: cameraPadding(element, live.current.reportsOpen),
+    });
     const instance = new MapLibreMap({
       container: element,
       style: currentStyle.current,
-      bounds: [[west, south], [east, north]],
-      fitBoundsOptions: { padding: live.current.padding },
-      maxBounds: [[west - 0.1, south - 0.1], [east + 0.1, north + 0.1]],
+      ...globeCamera(),
+      transformStyle: (_previous, next) => ({
+        ...next,
+        projection: { type: 'globe' },
+        sky: { 'fog-color': '#14191f', 'atmosphere-blend': 0.18 },
+      }),
       attributionControl: false,  // the credit line shows attribution
     });
+    instance.setPadding(globeCamera().padding);
     instance.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
 
     // Re-add the layers whenever a style finishes loading (including basemap switches).
     instance.on('style.load', () => addLayers(instance, dataRef.current));
 
-    // Hide marker chips when zoomed far out.
-    const updateZoomClass = () => element.classList.toggle('is-zoomed-out', instance.getZoom() < CHIP_MIN_ZOOM);
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = 'globe-pin';
+    pin.textContent = scenario.manifest.title;
+    pin.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (!isDrawing(live.current.draft)) live.current.onFocusScenario();
+    });
+    new Marker({ element: pin, anchor: 'left', opacityWhenCovered: 0 })
+      .setLngLat(location).addTo(instance);
+
+    const updateZoomClass = () => {
+      element.classList.toggle('is-zoomed-out', instance.getZoom() < CHIP_MIN_ZOOM);
+      element.classList.toggle('is-globe-overview', instance.getZoom() < SCENARIO_PIN_MAX_ZOOM);
+    };
     instance.on('zoom', updateZoomClass);
     updateZoomClass();
 
@@ -113,18 +144,22 @@ export function SituationMap(props: Props) {
 
     // While drawing, clicks add points and a double-click finishes a line or area.
     instance.on('click', (event: MapMouseEvent) => {
-      if (isDrawing(live.current.draft)) live.current.onMapClick([event.lngLat.lng, event.lngLat.lat]);
+      if (!isDrawing(live.current.draft) || instance.project(event.lngLat).dist(event.point) > 2) return;
+      const { lng, lat } = event.lngLat.wrap();
+      live.current.onMapClick([lng, lat]);
     });
     instance.on('dblclick', (event: MapMouseEvent) => {
-      if (!isDrawing(live.current.draft)) return;
+      if (!isDrawing(live.current.draft) || instance.project(event.lngLat).dist(event.point) > 2) return;
       event.preventDefault();
       live.current.onFinishDraft();
     });
 
     map.current = instance;
+    resetCamera.current = () => instance.flyTo({ ...globeCamera(), duration: 1100 });
     return () => {
       instance.remove();
       map.current = null;
+      resetCamera.current = null;
     };
   }, [scenario]);
 
@@ -135,8 +170,12 @@ export function SituationMap(props: Props) {
     container.current?.classList.toggle('is-drawing', drawing);
     if (!instance) return;
     instance.getCanvas().style.cursor = drawing ? 'crosshair' : '';
-    if (drawing) instance.doubleClickZoom.disable();
-    else instance.doubleClickZoom.enable();
+    if (drawing) {
+      instance.doubleClickZoom.disable();
+      if (instance.getZoom() < SCENARIO_PIN_MAX_ZOOM) live.current.onFocusScenario();
+    } else {
+      instance.doubleClickZoom.enable();
+    }
   }, [drawing]);
 
   // Switch basemap without moving the camera.
@@ -144,7 +183,7 @@ export function SituationMap(props: Props) {
     const style = basemap?.style ?? BLANK_STYLE;
     if (style === currentStyle.current) return;
     currentStyle.current = style;
-    map.current?.setStyle(style);
+    map.current?.setStyle(style, { diff: false });
   }, [basemap]);
 
   // Update each layer source when its data changes.
@@ -170,7 +209,7 @@ export function SituationMap(props: Props) {
           if (!isDrawing(live.current.draft)) live.current.onSelect(select);
         });
       }
-      const marker = new Marker({ element, draggable }).setLngLat(position).addTo(instance);
+      const marker = new Marker({ element, draggable, opacityWhenCovered: 0 }).setLngLat(position).addTo(instance);
       markers.current.push(marker);
       return marker;
     };
@@ -193,7 +232,7 @@ export function SituationMap(props: Props) {
     for (const refuge of refuges) {
       const marker = add(refugeMarker(refuge, isSelected('refuge', refuge.id)), refuge.position, { type: 'refuge', id: refuge.id }, true);
       marker.on('dragend', () => {
-        const { lng, lat } = marker.getLngLat();
+        const { lng, lat } = marker.getLngLat().wrap();
         live.current.onMoveRefuge(refuge.id, [lng, lat]);
       });
     }
@@ -201,7 +240,7 @@ export function SituationMap(props: Props) {
       if (incident.status !== 'active' || incident.geometry.type !== 'Point') continue;
       const marker = add(incidentMarker(incident, isSelected('incident', incident.id)), incident.geometry.coordinates, { type: 'incident', id: incident.id }, true);
       marker.on('dragend', () => {
-        const { lng, lat } = marker.getLngLat();
+        const { lng, lat } = marker.getLngLat().wrap();
         live.current.onMoveIncident(incident.id, [lng, lat]);
       });
     }
@@ -213,9 +252,18 @@ export function SituationMap(props: Props) {
 
   // Fly to a requested area.
   useEffect(() => {
-    if (!focus || !map.current) return;
+    if (!focus || !map.current || !container.current) return;
+    if (focus.type === 'globe') {
+      resetCamera.current?.();
+      return;
+    }
     const [west, south, east, north] = focus.bounds;
-    map.current.fitBounds([[west, south], [east, north]], { padding: live.current.padding, maxZoom: 15, duration: 800 });
+    map.current.fitBounds([[west, south], [east, north]], {
+      padding: cameraPadding(container.current, live.current.reportsOpen),
+      absolutePadding: true,
+      maxZoom: 15,
+      duration: 1100,
+    });
   }, [focus]);
 
   return <div ref={container} className="situation-map" />;

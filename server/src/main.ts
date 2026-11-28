@@ -3,11 +3,13 @@
 //   npm start                     listens on all interfaces, port 8787
 //   PORT=9000 npm start           another port
 //   DB_PATH=/tmp/x.db npm start   another database file
+//   ADVERTISE=0 npm start         don't announce the server to phones on the network
 
 import { mkdirSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { advertise } from './advertise.ts';
 import { createApi } from './http.ts';
 import { Store } from './store.ts';
 
@@ -19,6 +21,7 @@ const dbPath = resolve(process.env.DB_PATH ?? `${here}/../data/saol.db`);
 mkdirSync(dirname(dbPath), { recursive: true });
 const store = new Store(dbPath);
 const server = createApi(store);
+let stopAdvertising = () => {};
 
 server.listen(port, host, () => {
   console.log(`SAOL API on port ${port} (database ${dbPath})`);
@@ -26,9 +29,11 @@ server.listen(port, host, () => {
   for (const address of lanAddresses()) {
     console.log(`  Phones on Wi-Fi: http://${address}:${port}/api/v1/health`);
   }
+  stopAdvertising = advertise(port);
 });
 
 function shutdown(): void {
+  stopAdvertising();
   server.close(() => {
     store.close();
     process.exit(0);

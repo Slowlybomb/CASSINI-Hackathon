@@ -1,6 +1,6 @@
 # SAOL server
 
-The API and database behind SAOL. Authorities create and update **refuges** and **incidents** in the [dashboard](../web/README.md). The [phone app](../app/README.md) downloads them and keeps them for offline use. This is the backend in the [system architecture](../README.md#system-architecture); field telemetry, data fusion and routing aren't part of it yet.
+The API and database behind SAOL. Authorities create and update **refuges** and **incidents** in the [dashboard](../web/README.md), and **flood areas** come from satellite or survey outlines. The [phone app](../app/README.md) downloads them and keeps them for offline use. This is the backend in the [system architecture](../README.md#system-architecture); field telemetry, data fusion and routing aren't part of it yet.
 
 - Node.js 24 or later runs the TypeScript files directly. There's no build step and no runtime dependencies.
 - The data is stored in SQLite, in `data/saol.db` (not committed).
@@ -15,13 +15,22 @@ npm test
 npm run typecheck
 ```
 
-On start, the server prints the address phones should use, for example `http://172.20.10.12:8787`. The first time, macOS may ask whether Node may accept incoming connections. Allow it.
+On start, the server prints its address, for example `http://172.20.10.12:8787`, and announces itself on the local network with Bonjour as `_saol._tcp`. Phones on the same Wi-Fi find it by themselves; nobody types the address. The first time, macOS may ask whether Node may accept incoming connections. Allow it.
+
+To load flood outlines from a GeoJSON file into the running server:
+
+```sh
+npm run import-floods -- ../app/assets/scenarios/flood_demo/features.geojson
+```
+
+It sends every Polygon or MultiPolygon feature whose `kind` is `flood` (or missing), with its `label`, `source`, `observedAt` and `attribution`. Phones receive them with their next update.
 
 | Setting | Default |
 | --- | --- |
 | `PORT` | `8787` |
 | `HOST` | `0.0.0.0` (all network interfaces) |
 | `DB_PATH` | `server/data/saol.db` |
+| `ADVERTISE` | `1`: announce the server to phones with Bonjour (`dns-sd` on macOS, `avahi-publish` on Linux). `0` turns it off. |
 
 ## API
 
@@ -38,7 +47,10 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `GET /incidents?status=active` | Incidents: `active`, `resolved`, or all if `status` is omitted |
 | `POST /incidents` | Create: `{ "type", "title", "geometry", "severity"?, "status"?, "description"?, "reportedAt"? }` |
 | `GET` / `PATCH` / `DELETE /incidents/{id}` | As for refuges |
-| `GET /updates?since={revision}` | Everything changed after a revision, including deletions (see below) |
+| `GET /floods` | All flood areas, as a FeatureCollection |
+| `POST /floods` | Create: `{ "name", "geometry", "source"?, "observedAt"?, "attribution"? }` → 201 Feature |
+| `GET` / `PATCH` / `DELETE /floods/{id}` | As for refuges |
+| `GET /updates?since={revision}` | Changes after a revision, including deletions. Omit `since` for a full snapshot. |
 | `GET /events` | Server-sent events: `change` with `{ "revision" }` after every write |
 
 Allowed values:
@@ -48,6 +60,7 @@ Allowed values:
 - `severity`: `low`, `medium` (default), `high`, `critical`.
 - Incident `status`: `active` (default), `resolved`.
 - `geometry`: a GeoJSON `Point`, `LineString` (2 or more positions) or `Polygon` (one closed ring of 3 or more corners).
+- Flood area `geometry`: a `Polygon` (outer ring and optional holes) or a `MultiPolygon`. Request bodies may be up to 8 MB, for detailed outlines.
 
 Errors come back as `{ "error": "message" }` with HTTP 400, 404, 405 or 413.
 
@@ -82,8 +95,9 @@ Errors come back as `{ "error": "message" }` with HTTP 400, 404, 405 or 413.
 | Refuge | `refuge` | Point | `status`, `capacity` |
 | Road or bridge closure at a point | `closure` | Point | `incidentType`, `typeLabel`, `severity`, `status`, `description` |
 | Any other incident, or a closure drawn as a line or area | `incident` | Point, LineString or Polygon | as above |
+| Flood area | `flood` | Polygon or MultiPolygon | `attribution` when the outline's license requires a credit |
 
-**Note for the phone app:** `refuge` and `closure` already pass the app's parser (`app/lib/flood_demo/flood_scenario.dart`). `kind: "incident"`, and the extra properties, need adding to the parser and to the data contract in `app/PLAN.md`.
+**Phone app:** the app parses these features in `app/lib/data/map_feature.dart` and syncs them in `app/lib/data/sync_controller.dart`, as described in the data handoff in [app/PLAN.md](../app/PLAN.md#data-handoff).
 
 ### Keeping a phone up to date
 
@@ -95,7 +109,8 @@ Errors come back as `{ "error": "message" }` with HTTP 400, 404, 405 or 413.
   "revision": 15,
   "refuges":   { "type": "FeatureCollection", "features": [ /* created or changed */ ] },
   "incidents": { "type": "FeatureCollection", "features": [ /* created or changed, including resolved */ ] },
-  "deleted":   { "refuges": ["id", …], "incidents": ["id", …] }
+  "floods":    { "type": "FeatureCollection", "features": [ /* created or changed */ ] },
+  "deleted":   { "refuges": ["id", …], "incidents": ["id", …], "floods": ["id", …] }
 }
 ```
 
@@ -103,13 +118,17 @@ Errors come back as `{ "error": "message" }` with HTTP 400, 404, 405 or 413.
 
 Polling `updates` whenever the phone has a connection is enough. While online, a phone can also listen to `GET /events` and fetch updates as soon as a `change` arrives. Everything stays in the phone's local storage, so the last known refuges and incidents remain available offline.
 
+The dashboard reads a full snapshot of refuges, incidents, and flood areas from `GET /updates` when it connects or receives an event. Snapshot responses use `Cache-Control: no-store` so each refresh reads the current server state.
+
 ## Code layout
 
 ```
 src/
   main.ts        starts the server
+  advertise.ts   announces the server to phones with Bonjour
+  import-floods.ts  loads flood outlines from a GeoJSON file
   http.ts        routes, request handling, event stream
-  store.ts       SQLite schema, reads and writes, change tracking
+  store.ts       SQLite schema (version 2 adds flood areas), reads and writes, change tracking
   geojson.ts     records → shared GeoJSON features
   validation.ts  request body checks
   types.ts       record types and allowed values

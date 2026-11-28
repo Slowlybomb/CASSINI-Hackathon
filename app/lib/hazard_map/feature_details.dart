@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
 
-import 'flood_scenario.dart';
+import '../data/map_feature.dart';
 
-/// Formats a UTC time as "Jun 7, 2023, 16:30 UTC".
+/// Formats a UTC time as "16:30 UTC" for today, else "Jun 7, 2023, 16:30 UTC".
 String formatUtc(BuildContext context, DateTime date) {
   final localizations = MaterialLocalizations.of(context);
-  final day = localizations.formatShortDate(date);
+  final utc = date.toUtc();
+  final now = DateTime.now().toUtc();
   final time = localizations.formatTimeOfDay(
-    TimeOfDay.fromDateTime(date),
+    TimeOfDay.fromDateTime(utc),
     alwaysUse24HourFormat: true,
   );
-  return '$day, $time UTC';
+  if (utc.year == now.year && utc.month == now.month && utc.day == now.day) {
+    return '$time UTC';
+  }
+  return '${localizations.formatShortDate(utc)}, $time UTC';
 }
 
 /// Average walking pace used for time estimates, in metres per minute.
@@ -22,13 +26,12 @@ String routeLength(double metres) {
   return '$km km · ~$minutes min walk';
 }
 
-/// Shows one card per feature with its type, provenance, time, and source.
-/// [updatedAt] is the time of the displayed scenario stage, used to say how
-/// old each observation is.
+/// Shows one card per feature with its type, status, time, and source.
+/// [now] is used to say how old each report is.
 void showFeatureDetails(
   BuildContext context,
-  List<ScenarioFeature> features, {
-  required DateTime updatedAt,
+  List<MapFeature> features, {
+  required DateTime now,
   String? title,
 }) {
   showModalBottomSheet<void>(
@@ -55,7 +58,7 @@ void showFeatureDetails(
             for (final feature in features)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: _FeatureCard(feature: feature, updatedAt: updatedAt),
+                child: _FeatureCard(feature: feature, now: now),
               ),
           ],
         ),
@@ -65,14 +68,23 @@ void showFeatureDetails(
 }
 
 class _FeatureCard extends StatelessWidget {
-  const _FeatureCard({required this.feature, required this.updatedAt});
+  const _FeatureCard({required this.feature, required this.now});
 
-  final ScenarioFeature feature;
-  final DateTime updatedAt;
+  final MapFeature feature;
+  final DateTime now;
 
   (IconData, Color, String) get _kind => switch (feature.kind) {
     'flood' => (Icons.water, const Color(0xFF2265A4), 'Flood area'),
-    'closure' => (Icons.block_rounded, const Color(0xFFAE3327), 'Road closure'),
+    'closure' => (
+      Icons.block_rounded,
+      const Color(0xFFAE3327),
+      feature.typeLabel ?? 'Road closure',
+    ),
+    'incident' => (
+      Icons.warning_amber_rounded,
+      const Color(0xFFAE3327),
+      feature.typeLabel ?? 'Incident',
+    ),
     'route' => (Icons.route, const Color(0xFF2A2A2A), 'Route'),
     'refuge' => (Icons.home_rounded, const Color(0xFF2A2A2A), 'Refuge'),
     'start' => (
@@ -83,24 +95,39 @@ class _FeatureCard extends StatelessWidget {
     _ => (Icons.place, const Color(0xFF4A4A4A), 'Map feature'),
   };
 
-  /// Observed, simulated, or estimated, as recorded in the data.
+  /// Reported, observed, simulated, or estimated, as recorded in the data.
   (String, bool)? get _provenance {
     if (feature.estimated) return ('Estimate', false);
     return switch (feature.simulated) {
       true => ('Simulated', false),
-      false => ('Observed', true),
+      false => (feature.kind == 'flood' ? 'Observed' : 'Reported', true),
       null => null,
     };
   }
 
-  String _relative(DateTime observed) {
-    final difference = updatedAt.difference(observed);
-    if (difference.inMinutes.abs() < 1) return 'at this update';
-    final minutes = difference.inMinutes.abs();
-    final hours = minutes ~/ 60;
-    final rest = minutes % 60;
-    final span = [if (hours > 0) '$hours h', if (rest > 0) '$rest min'];
-    return '${span.join(' ')} ${difference.isNegative ? 'after' : 'before'} this update';
+  /// Status in plain words, such as "Open · 120 places" or "High severity".
+  List<String> get _statusLines => [
+    if (feature.kind == 'refuge') ...[
+      [
+        switch (feature.status) {
+          'full' => 'Full',
+          'closed' => 'Closed',
+          _ => 'Open',
+        },
+        if (feature.capacity case final capacity?) '$capacity places',
+      ].join(' · '),
+    ],
+    if (feature.severity case final severity?)
+      '${severity[0].toUpperCase()}${severity.substring(1)} severity'
+          '${feature.resolved ? ' · resolved' : ''}',
+  ];
+
+  String _ago(DateTime time) {
+    final difference = now.difference(time);
+    if (difference.isNegative || difference.inMinutes < 1) return 'just now';
+    if (difference.inMinutes < 60) return '${difference.inMinutes} min ago';
+    if (difference.inHours < 48) return '${difference.inHours} h ago';
+    return '${difference.inDays} days ago';
   }
 
   @override
@@ -154,14 +181,26 @@ class _FeatureCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
+                for (final line in _statusLines)
+                  _InfoRow(Icons.info_outline, line),
                 if (feature.distanceM case final distance?)
                   _InfoRow(Icons.straighten, routeLength(distance)),
                 _InfoRow(
                   Icons.schedule,
                   observed == null
                       ? 'Time unavailable'
-                      : '${formatUtc(context, observed)} · ${_relative(observed)}',
+                      : 'Reported ${formatUtc(context, observed)} · ${_ago(observed)}',
                 ),
+                if (feature.updatedAt case final updated?
+                    when updated != observed)
+                  _InfoRow(
+                    Icons.update,
+                    'Changed ${formatUtc(context, updated)} · ${_ago(updated)}',
+                  ),
+                if (feature.description case final description?) ...[
+                  const SizedBox(height: 4),
+                  Text(description, style: theme.textTheme.bodySmall),
+                ],
                 const SizedBox(height: 6),
                 Text('Source', style: muted?.copyWith(fontSize: 11)),
                 Text(feature.source, style: muted),

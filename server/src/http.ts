@@ -1,12 +1,15 @@
 // The HTTP API. See server/README.md for the endpoints.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { collection, incidentFeature, refugeFeature } from './geojson.ts';
+import { collection, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
 import type { Store } from './store.ts';
-import { incidentInput, incidentPatch, InvalidInput, refugeInput, refugePatch } from './validation.ts';
+import {
+  floodAreaInput, floodAreaPatch, incidentInput, incidentPatch, InvalidInput, refugeInput, refugePatch,
+} from './validation.ts';
 
 const API = '/api/v1';
-const MAX_BODY_BYTES = 1_000_000;
+// Flood outlines traced from satellite imagery can run to a few megabytes.
+const MAX_BODY_BYTES = 8_000_000;
 const HEARTBEAT_MS = 25_000;
 
 type Handler = (request: IncomingMessage, url: URL, params: string[]) => Promise<Reply> | Reply;
@@ -49,7 +52,15 @@ export function createApi(store: Store): Server {
       ok(incidentFeature(found(store.updateIncident(id, incidentPatch(await readJson(req))))))],
     ['DELETE', /^\/incidents\/([\w-]+)$/, (_r, _u, [id]) => (store.deleteIncident(id) ? noContent() : notFound())],
 
-    // Sync for phones: everything changed after a revision, including deletions.
+    // Flood areas
+    ['GET', /^\/floods$/, () => ok(collection(store.listFloodAreas().map(floodAreaFeature)))],
+    ['POST', /^\/floods$/, async (req) => created(floodAreaFeature(store.createFloodArea(floodAreaInput(await readJson(req)))))],
+    ['GET', /^\/floods\/([\w-]+)$/, (_r, _u, [id]) => ok(floodAreaFeature(found(store.getFloodArea(id))))],
+    ['PATCH', /^\/floods\/([\w-]+)$/, async (req, _u, [id]) =>
+      ok(floodAreaFeature(found(store.updateFloodArea(id, floodAreaPatch(await readJson(req))))))],
+    ['DELETE', /^\/floods\/([\w-]+)$/, (_r, _u, [id]) => (store.deleteFloodArea(id) ? noContent() : notFound())],
+
+    // Sync for phones and dashboards: everything changed after a revision, including deletions.
     ['GET', /^\/updates$/, (_r, url) => {
       const since = Number(url.searchParams.get('since') ?? '0');
       if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'since must be a revision number (0 or more)');
@@ -58,9 +69,11 @@ export function createApi(store: Store): Server {
         revision: changes.revision,
         refuges: collection(changes.refuges.filter((r) => !r.deletedAt).map(refugeFeature)),
         incidents: collection(changes.incidents.filter((i) => !i.deletedAt).map(incidentFeature)),
+        floods: collection(changes.floodAreas.filter((f) => !f.deletedAt).map(floodAreaFeature)),
         deleted: {
           refuges: changes.refuges.filter((r) => r.deletedAt).map((r) => r.id),
           incidents: changes.incidents.filter((i) => i.deletedAt).map((i) => i.id),
+          floods: changes.floodAreas.filter((f) => f.deletedAt).map((f) => f.id),
         },
       });
     }],
@@ -93,6 +106,7 @@ export function createApi(store: Store): Server {
       const params = (route[1].exec(path) ?? []).slice(1);
       const reply = await route[2](request, url, params);
       if ('stream' in reply) return openStream(request, response);
+      if (path === '/updates') response.setHeader('Cache-Control', 'no-store');
       send(response, reply.status, reply.body);
     } catch (error) {
       if (error instanceof InvalidInput) return send(response, 400, { error: error.message });

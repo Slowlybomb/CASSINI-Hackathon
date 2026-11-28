@@ -1,6 +1,6 @@
 // The SAOL live situation dashboard for authorities.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Position } from './api/types';
 import { useServerData } from './api/useServerData';
 import { loadEstimateFiles, loadScenario } from './data/load';
@@ -12,7 +12,7 @@ import { estimatesSource } from './feed/estimatesSource';
 import { scenarioSource } from './feed/scenarioSource';
 import { stationsSource } from './feed/stations';
 import { useLiveFeed } from './feed/useLiveFeed';
-import { basemapsFor, type BasemapId } from './map/basemaps';
+import { basemapsFor, resolveBasemap, type BasemapId } from './map/basemaps';
 import { focusBounds, SituationMap, type FocusRequest, type Selection } from './map/SituationMap';
 import { AlertToast } from './panels/AlertToast';
 import { CreditLine } from './panels/CreditLine';
@@ -59,30 +59,68 @@ export function App() {
 
 function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded) {
   const feed = useLiveFeed(sources, liveStart);
-  const { situation } = feed;
   const server = useServerData();
+  const situation = useMemo(() => {
+    if (feed.inHistory || server.floods.length === 0) return feed.situation;
+    // An imported copy of the bundled survey supersedes its demo outline.
+    const features = new Set(feed.situation.features);
+    const floods = server.floods.map((flood) => {
+      const bundled = feed.situation.features.find((feature) =>
+        scenario.features.get(feature.id) === feature && feature.kind === 'flood' &&
+        feature.source === flood.source && feature.observedAt?.getTime() === flood.observedAt?.getTime() &&
+        JSON.stringify(feature.geometry) === JSON.stringify(flood.geometry),
+      );
+      if (!bundled) return flood;
+      features.delete(bundled);
+      return { ...flood, properties: { ...flood.properties,
+        attribution: flood.properties.attribution ?? bundled.properties.attribution ?? scenario.manifest.dataAttribution,
+      } };
+    });
+    return { ...feed.situation, features: [...features, ...floods] };
+  }, [feed.inHistory, feed.situation, scenario, server.floods]);
 
   const basemaps = useMemo(() => basemapsFor(scenario.manifest), [scenario]);
-  const [basemapId, setBasemapId] = useState<BasemapId | null>(basemaps[0]?.id ?? null);
-  const basemap = basemaps.find((b) => b.id === basemapId) ?? null;
+  const [basemap, setBasemap] = useState(() => basemaps.find((b) => b.id === 'satellite') ?? basemaps[0] ?? null);
+  const [basemapError, setBasemapError] = useState<string | null>(null);
+  const basemapRequest = useRef(0);
+  const switchBasemap = async (id: BasemapId) => {
+    const request = ++basemapRequest.current;
+    setBasemapError(null);
+    if (id === basemap?.id) return;
+    const next = basemaps.find((b) => b.id === id);
+    if (!next) return;
+    try {
+      const resolved = await resolveBasemap(next);
+      if (request === basemapRequest.current) setBasemap(resolved);
+    } catch {
+      if (request === basemapRequest.current) setBasemapError(`Could not load ${next.name}. Select it to retry.`);
+    }
+  };
 
   const [selection, setSelection] = useState<Selection | null>(null);
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reportsOpen, setReportsOpen] = useState(false);
+  const [situationOpen, setSituationOpen] = useState(false);
 
-  // Keep the camera clear of the panels; the right side shrinks when reports are hidden.
-  const padding = { top: 88, bottom: 56, left: 352, right: reportsOpen ? 352 : 72 };
+  const focusScenario = () => setFocus({ type: 'area', bounds: scenario.manifest.bounds });
 
   const select = (next: Selection | null) => {
     setSelection(next);
     const bounds = next && focusBounds(situation, server.refuges, server.incidents, next);
-    if (bounds) setFocus({ bounds, nonce: Date.now() });
+    if (bounds) {
+      setFocus({ type: 'area', bounds });
+      if (window.matchMedia('(max-width: 760px)').matches) {
+        setSituationOpen(false);
+        setReportsOpen(false);
+      }
+    }
   };
 
   const startDraft = (next: Draft) => {
     setSelection(null);
     setDraft(next);
+    setSituationOpen(false);
   };
 
   // Escape cancels drawing; Enter finishes a line or area.
@@ -97,11 +135,18 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
     return () => window.removeEventListener('keydown', onKey);
   }, [draft]);
 
-  const floodVisible = situation.features.some((f) => f.kind === 'flood' && !f.estimated);
+  const floodCredits = new Set<string>();
+  for (const feature of situation.features) {
+    if (feature.kind !== 'flood' || feature.estimated) continue;
+    if (typeof feature.properties.attribution === 'string') floodCredits.add(feature.properties.attribution);
+    else if (scenario.features.get(feature.id) === feature && scenario.manifest.dataAttribution) {
+      floodCredits.add(scenario.manifest.dataAttribution);
+    }
+  }
   const editable = server.connection === 'online';
 
   return (
-    <div className="dashboard">
+    <div className={`dashboard${reportsOpen ? ' has-field-reports' : ''}${situationOpen ? ' has-situation-panel' : ''}`}>
       <SituationMap
         scenario={scenario}
         situation={situation}
@@ -111,7 +156,8 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         basemap={basemap}
         selection={selection}
         focus={focus}
-        padding={padding}
+        reportsOpen={reportsOpen}
+        onFocusScenario={focusScenario}
         onSelect={select}
         onMapClick={(position: Position) => setDraft((d) => (d ? addPoint(d, position) : d))}
         onFinishDraft={() => setDraft((d) => (d ? finish(d) : d))}
@@ -125,9 +171,17 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         feed={feed}
         simulated={sources.some((s) => s.simulated)}
         basemaps={basemaps}
-        basemapId={basemapId}
-        onBasemap={setBasemapId}
+        basemapId={basemap?.id ?? null}
+        onBasemap={switchBasemap}
       />
+      <div className="segmented camera-controls" role="group" aria-label="Map view">
+        <button disabled={isDrawing(draft)} onClick={() => setFocus({ type: 'globe' })}>Globe</button>
+        <button onClick={focusScenario}>{scenario.manifest.title}</button>
+      </div>
+      <button className="situation-tab button-quiet" aria-expanded={situationOpen} onClick={() => {
+        setSituationOpen(!situationOpen);
+        setReportsOpen(false);
+      }}>Situation</button>
       <SituationPanel
         situation={situation}
         refuges={server.refuges}
@@ -144,7 +198,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         reports={situation.reports}
         selection={selection}
         open={reportsOpen}
-        onToggle={() => setReportsOpen((o) => !o)}
+        onToggle={() => { setReportsOpen((o) => !o); setSituationOpen(false); }}
         onSelect={select}
       />
       <AlertToast reports={situation.reports} live={!feed.inHistory} onSelect={(s) => { setReportsOpen(true); select(s); }} />
@@ -165,13 +219,13 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         onDraftSaved={(saved) => { setDraft(null); setSelection(saved); }}
         onDraftCancelled={() => setDraft(null)}
       />
-      {server.error && (
+      {(basemapError || server.error) && (
         <div className="error-banner" role="alert">
-          <span>{server.error}</span>
-          <button className="button-quiet details-close-inline" aria-label="Dismiss" onClick={server.clearError}>×</button>
+          <span>{basemapError ?? server.error}</span>
+          <button className="button-quiet details-close-inline" aria-label="Dismiss" onClick={basemapError ? () => setBasemapError(null) : server.clearError}>×</button>
         </div>
       )}
-      <CreditLine basemap={basemap?.attribution} data={floodVisible ? scenario.manifest.dataAttribution : undefined} />
+      <CreditLine basemap={basemap?.attribution} data={[...floodCredits].join(' · ')} />
     </div>
   );
 }

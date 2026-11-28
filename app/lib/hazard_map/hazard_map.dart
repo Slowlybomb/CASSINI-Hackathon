@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -10,25 +9,44 @@ import 'package:flutter/services.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'flood_scenario.dart';
-import 'how_it_works.dart';
+import '../data/map_feature.dart';
+import '../data/region_config.dart';
 
 enum _MapMode { map, satellite }
 
-class FloodDemoMap extends StatefulWidget {
-  const FloodDemoMap({
+/// The full-screen map with the top and bottom overlays. It draws the
+/// features it is given; loading and syncing data happens in the screen.
+class HazardMap extends StatefulWidget {
+  const HazardMap({
     super.key,
-    required this.scenario,
-    required this.stage,
+    required this.region,
+    required this.features,
+    required this.online,
     required this.onFeatureSelected,
+    required this.onHowItWorks,
     required this.header,
     required this.routePanel,
+    this.activeRoute,
+    this.highlighted = const {},
     this.banner,
   });
 
-  final FloodScenario scenario;
-  final ScenarioStage stage;
-  final ValueChanged<ScenarioFeature> onFeatureSelected;
+  final RegionConfig region;
+
+  /// Features to draw. Pass the same list instance until the data changes:
+  /// a new list redraws every map layer.
+  final List<MapFeature> features;
+
+  /// The recommended route, drawn on top. Null when there is none.
+  final MapFeature? activeRoute;
+
+  /// IDs of features that just changed; their markers pulse.
+  final Set<String> highlighted;
+
+  /// Whether the phone has a network connection.
+  final bool online;
+  final ValueChanged<MapFeature> onFeatureSelected;
+  final VoidCallback onHowItWorks;
   final Widget header;
   final Widget routePanel;
 
@@ -36,10 +54,10 @@ class FloodDemoMap extends StatefulWidget {
   final Widget? banner;
 
   @override
-  State<FloodDemoMap> createState() => _FloodDemoMapState();
+  State<HazardMap> createState() => _HazardMapState();
 }
 
-class _FloodDemoMapState extends State<FloodDemoMap>
+class _HazardMapState extends State<HazardMap>
     with SingleTickerProviderStateMixin {
   static const _schematicStyle = '''
     {"version":8,"sources":{},"layers":[
@@ -63,13 +81,36 @@ class _FloodDemoMapState extends State<FloodDemoMap>
 
   /// Camera padding that frames the route in the area the overlays leave clear.
   EdgeInsets? _routePadding;
-  late final _routeBounds = LngLatBounds.fromPoints([
-    for (final route in [_scenario.initial.route, _scenario.closure.route])
-      for (final point in _geometry<LineString>(
-        route,
-      ).geometry!.chain.positions)
-        Geographic(lon: point.x, lat: point.y),
-  ]);
+
+  /// The area worth showing: the route, else every feature, else the region.
+  LngLatBounds get _focusBounds {
+    final focus = widget.activeRoute == null
+        ? widget.features
+        : [widget.activeRoute!];
+    final points = [
+      for (final feature in focus)
+        for (final (lon, lat) in _positions(feature.geoJson['geometry']))
+          Geographic(lon: lon, lat: lat),
+    ];
+    return points.length < 2 ? _bounds : LngLatBounds.fromPoints(points);
+  }
+
+  static Iterable<(double, double)> _positions(Object? geometry) sync* {
+    final coordinates = (geometry as Map<String, dynamic>)['coordinates'];
+    Iterable<(double, double)> walk(Object? value) sync* {
+      final list = value as List<dynamic>;
+      if (list.isNotEmpty && list.first is num) {
+        yield ((list[0] as num).toDouble(), (list[1] as num).toDouble());
+      } else {
+        for (final item in list) {
+          yield* walk(item);
+        }
+      }
+    }
+
+    yield* walk(coordinates);
+  }
+
   late List<Layer> _layers = _scenarioLayers();
 
   // Draws a newly selected route along its length. The animated line lives in
@@ -94,20 +135,17 @@ class _FloodDemoMapState extends State<FloodDemoMap>
   Timer? _styleTimeout;
   double _attributionBottom = 0;
 
-  /// Whether the phone has any network interface. Airplane mode reports none.
-  bool _online = true;
-  StreamSubscription<List<ConnectivityResult>>? _connectivity;
-
-  FloodScenario get _scenario => widget.scenario;
+  bool get _online => widget.online;
+  RegionConfig get _region => widget.region;
 
   String? _url(_MapMode mode) => switch (mode) {
-    _MapMode.map => _scenario.basemapStyleUrl,
-    _MapMode.satellite => _scenario.satelliteStyleUrl,
+    _MapMode.map => _region.basemapStyleUrl,
+    _MapMode.satellite => _region.satelliteStyleUrl,
   };
 
   String? _attribution(_MapMode mode) => switch (mode) {
-    _MapMode.map => _scenario.basemapAttribution,
-    _MapMode.satellite => _scenario.satelliteAttribution,
+    _MapMode.map => _region.basemapAttribution,
+    _MapMode.satellite => _region.satelliteAttribution,
   };
 
   String _name(_MapMode mode) => switch (mode) {
@@ -119,19 +157,19 @@ class _FloodDemoMapState extends State<FloodDemoMap>
       _MapMode.values.where((mode) => _url(mode) != null);
 
   String _regionKey(String url) => jsonEncode([
-    _scenario.id,
+    _region.regionId,
     url,
-    _scenario.bounds,
-    _scenario.minZoom,
-    _scenario.maxZoom,
+    _region.bounds,
+    _region.minZoom,
+    _region.maxZoom,
   ]);
   String _preferenceKey(String url) => 'offline-map:${_regionKey(url)}';
 
   LngLatBounds get _bounds => LngLatBounds(
-    longitudeWest: _scenario.bounds[0],
-    latitudeSouth: _scenario.bounds[1],
-    longitudeEast: _scenario.bounds[2],
-    latitudeNorth: _scenario.bounds[3],
+    longitudeWest: _region.bounds[0],
+    latitudeSouth: _region.bounds[1],
+    longitudeEast: _region.bounds[2],
+    latitudeNorth: _region.bounds[3],
   );
 
   bool get _showingSchematic => _style == _schematicStyle;
@@ -147,20 +185,22 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     )..addListener(_onDrawTick);
     _style = _styleFor(_MapMode.map);
     unawaited(_checkRegions());
-    final connectivity = Connectivity();
-    _connectivity = connectivity.onConnectivityChanged.listen(_onConnectivity);
-    connectivity.checkConnectivity().then(_onConnectivity).catchError((
-      Object error,
-    ) {
-      debugPrint('Could not read connectivity: $error');
-    });
   }
 
   @override
-  void didUpdateWidget(covariant FloodDemoMap oldWidget) {
+  void didUpdateWidget(covariant HazardMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stage == widget.stage) return;
-    if (oldWidget.stage.route != widget.stage.route &&
+    if (oldWidget.online != widget.online) _onOnlineChanged();
+    final routeChanged = oldWidget.activeRoute?.id != widget.activeRoute?.id;
+    if (identical(oldWidget.features, widget.features) && !routeChanged) {
+      return;
+    }
+    // Frame the data the first time any arrives.
+    if (oldWidget.features.isEmpty && widget.features.isNotEmpty) {
+      _fitInitialCamera = true;
+    }
+    if (routeChanged &&
+        widget.activeRoute != null &&
         _controller?.style != null &&
         !_openingStyle) {
       unawaited(_startRouteDraw());
@@ -179,7 +219,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     }
     final points = [
       for (final p in _geometry<LineString>(
-        widget.stage.route,
+        widget.activeRoute!,
       ).geometry!.chain.positions)
         (p.x, p.y),
     ];
@@ -291,17 +331,13 @@ class _FloodDemoMapState extends State<FloodDemoMap>
 
   @override
   void dispose() {
-    unawaited(_connectivity?.cancel());
     _draw.dispose();
     _styleTimeout?.cancel();
     super.dispose();
   }
 
-  void _onConnectivity(List<ConnectivityResult> results) {
-    final online =
-        results.isNotEmpty && !results.contains(ConnectivityResult.none);
-    if (!mounted || online == _online) return;
-    setState(() => _online = online);
+  void _onOnlineChanged() {
+    final online = _online;
     // Reload a basemap that failed while the phone was offline.
     if (online && _failed.isNotEmpty && _controller != null) _retry();
     // Without a connection, an unsaved basemap will not load; fall back sooner.
@@ -403,7 +439,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
 
   /// Saves every configured basemap that is not yet on the device.
   Future<void> _downloadAll() async {
-    if (!_scenario.basemapDownloadEnabled || _downloading != null) return;
+    if (!_region.basemapDownloadEnabled || _downloading != null) return;
     final pixelDensity = MediaQuery.devicePixelRatioOf(context);
     setState(() => _downloadFailed = false);
     for (final mode in _downloadable.where((m) => !_offline.contains(m))) {
@@ -442,8 +478,8 @@ class _FloodDemoMapState extends State<FloodDemoMap>
           .downloadRegion(
             mapStyleUrl: url,
             bounds: _bounds,
-            minZoom: _scenario.minZoom,
-            maxZoom: _scenario.maxZoom,
+            minZoom: _region.minZoom,
+            maxZoom: _region.maxZoom,
             pixelDensity: pixelDensity,
             metadata: {'saol': key},
           )
@@ -477,13 +513,13 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     }
   }
 
-  Feature<T> _geometry<T extends Geometry>(ScenarioFeature feature) =>
+  Feature<T> _geometry<T extends Geometry>(MapFeature feature) =>
       Feature.fromData<T>({
         ...feature.geoJson,
         'properties': {'saolId': feature.id},
       });
 
-  List<Feature<Polygon>> _floodShapes(ScenarioFeature feature) {
+  List<Feature<Polygon>> _floodShapes(MapFeature feature) {
     final geometry = feature.geoJson['geometry'] as Map<String, dynamic>;
     if (geometry['type'] == 'Polygon') return [_geometry<Polygon>(feature)];
     final polygons = geometry['coordinates'] as List<dynamic>;
@@ -510,7 +546,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     if (event is! MapEventClick) return;
     final hits = _controller?.featuresAtPoint(event.screenPoint) ?? [];
     for (final hit in hits) {
-      for (final feature in widget.stage.features) {
+      for (final feature in [...widget.features, ?widget.activeRoute]) {
         if (hit.properties['saolId'] == feature.id) {
           widget.onFeatureSelected(feature);
           return;
@@ -519,17 +555,38 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     }
   }
 
-  static const _closureLabelWidth = 140.0;
+  static const _labelWidth = 150.0;
+  static const _grey = Color(0xFF6B6B6B);
 
-  Marker _marker(ScenarioFeature feature) {
+  /// Icon, fill, and an optional label for a point feature.
+  (IconData, Color, String?) _markerStyle(MapFeature feature) =>
+      switch (feature.kind) {
+        'refuge' => switch (feature.status) {
+          'full' => (Icons.home_rounded, _grey, 'Full'),
+          'closed' => (Icons.home_rounded, _grey, 'Closed'),
+          _ => (Icons.home_rounded, _ink, null),
+        },
+        'closure' => (
+          Icons.block_rounded,
+          _rust,
+          feature.simulated == true
+              ? 'Simulated closure'
+              : feature.typeLabel ?? 'Closure',
+        ),
+        'incident' => (
+          Icons.warning_amber_rounded,
+          _rust,
+          feature.typeLabel ?? 'Incident',
+        ),
+        _ => (Icons.radio_button_checked, const Color(0xFF4A4A4A), null),
+      };
+
+  Marker _marker(MapFeature feature) {
     final coordinates = _geometry<Point>(feature).geometry!.position;
-    final (icon, color) = switch (feature.kind) {
-      'refuge' => (Icons.home_rounded, _ink),
-      'closure' => (Icons.block_rounded, _rust),
-      _ => (Icons.radio_button_checked, const Color(0xFF4A4A4A)),
-    };
-    final button = IconButton(
-      tooltip: feature.label,
+    final (icon, color, label) = _markerStyle(feature);
+    final hazard = color == _rust;
+    Widget button = IconButton(
+      tooltip: [feature.label, ?label].join(' · '),
       onPressed: () => widget.onFeatureSelected(feature),
       icon: Container(
         width: 30,
@@ -543,19 +600,26 @@ class _FloodDemoMapState extends State<FloodDemoMap>
         child: Icon(icon, size: 16, color: Colors.white),
       ),
     );
+    if (widget.highlighted.contains(feature.id)) {
+      button = _Pulse(
+        key: ValueKey('pulse-${feature.id}-${feature.updatedAt}'),
+        color: hazard ? _rust : Colors.white,
+        child: button,
+      );
+    }
     final point = Geographic(lon: coordinates.x, lat: coordinates.y);
-    if (feature.kind != 'closure') {
+    if (label == null) {
       return Marker(point: point, size: const Size.square(44), child: button);
     }
-    // Keep the symbol centred on the bridge and the label to its right.
-    const width = 44 + _closureLabelWidth;
+    // Keep the symbol centred on the point and the label to its right.
+    const width = 44 + _labelWidth;
     return Marker(
       point: point,
       size: const Size(width, 44),
       alignment: const Alignment(44 / width - 1, 0),
       child: Row(
         children: [
-          SizedBox.square(dimension: 44, child: _Pulse(child: button)),
+          SizedBox.square(dimension: 44, child: button),
           Expanded(
             child: ExcludeSemantics(
               child: Align(
@@ -563,7 +627,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: const Color(0xE60E0E0E),
-                    border: Border.all(color: _rust),
+                    border: Border.all(color: hazard ? _rust : _grey),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Padding(
@@ -572,14 +636,16 @@ class _FloodDemoMapState extends State<FloodDemoMap>
                       vertical: 2,
                     ),
                     child: Text(
-                      'Simulated closure',
+                      label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textScaler: MediaQuery.textScalerOf(
                         context,
                       ).clamp(maxScaleFactor: 1.3),
-                      style: const TextStyle(
-                        color: Color(0xFFF4B4A9),
+                      style: TextStyle(
+                        color: hazard
+                            ? const Color(0xFFF4B4A9)
+                            : const Color(0xFFD0D0D0),
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -709,8 +775,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     );
     final (icon, text) = _status();
     final idle = _downloading == null && !_openingStyle && _online;
-    final canDownload =
-        idle && _scenario.basemapDownloadEnabled && !_allOffline;
+    final canDownload = idle && _region.basemapDownloadEnabled && !_allOffline;
     final label = Text(
       text[0].toUpperCase() + text.substring(1),
       style: _online
@@ -792,7 +857,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () => showHowItWorks(context),
+        onTap: widget.onHowItWorks,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 32),
           child: Padding(
@@ -819,9 +884,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
   );
 
   Widget _legend(BuildContext context) {
-    final flood = widget.stage.features
-        .where((f) => f.kind == 'flood')
-        .firstOrNull;
+    final flood = widget.features.where((f) => f.kind == 'flood').firstOrNull;
     if (flood == null) return const SizedBox.shrink();
     final observed = flood.observedAt;
     final when = observed == null
@@ -853,7 +916,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    'Observed flood · ICEYE$when',
+                    'Flood area$when',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -868,8 +931,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
   Widget _credits(BuildContext context) {
     final parts = [
       if (!_showingSchematic) ?_attribution(_mode),
-      if (widget.stage.features.any((f) => f.kind == 'flood'))
-        ?_scenario.dataAttribution,
+      ...{for (final f in widget.features) ?f.attribution},
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
     return Container(
@@ -900,7 +962,9 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     if (_attributionBottom != bottom) {
       setState(() => _attributionBottom = bottom);
     }
-    final top = safe.top + header.height + 16;
+    // Leave room for the chips under the header, and for the recenter
+    // button and credit line above the bottom panel.
+    final top = safe.top + header.height + 60;
     final padding = sideBySide
         ? EdgeInsets.fromLTRB(
             safe.left + sideWidth + 24,
@@ -908,7 +972,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
             safe.right + sideWidth + 24,
             bottom + 24,
           )
-        : EdgeInsets.fromLTRB(24, top, 24, bottom + 28);
+        : EdgeInsets.fromLTRB(32, top, 32, bottom + 96);
     if (viewport.height - padding.vertical < 60 ||
         viewport.width - padding.horizontal < 60) {
       return;
@@ -919,21 +983,21 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     _fitInitialCamera = false;
     unawaited(
       controller.fitBounds(
-        bounds: _routeBounds,
+        bounds: _focusBounds,
         padding: padding,
         nativeDuration: Duration.zero,
       ),
     );
   }
 
-  void _showWholeRoute() {
+  void _showEverything() {
     final controller = _controller;
     final padding = _routePadding;
     if (controller == null || padding == null) return;
     unawaited(HapticFeedback.selectionClick());
     unawaited(
       controller.fitBounds(
-        bounds: _routeBounds,
+        bounds: _focusBounds,
         padding: padding,
         nativeDuration: const Duration(milliseconds: 600),
       ),
@@ -941,8 +1005,12 @@ class _FloodDemoMapState extends State<FloodDemoMap>
   }
 
   List<Layer> _scenarioLayers() {
-    final features = widget.stage.features;
-    final activeRoute = _geometry<LineString>(widget.stage.route);
+    final features = widget.features;
+    final route = widget.activeRoute;
+    final activeRoute = [
+      if (route != null && !_hideActiveRoute) _geometry<LineString>(route),
+    ];
+    final incidents = features.where((f) => f.kind == 'incident');
     return [
       PolylineLayer(
         polylines: features
@@ -963,8 +1031,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
       PolylineLayer(
         polylines: features
             .where(
-              (feature) =>
-                  feature.kind == 'route' && feature != widget.stage.route,
+              (feature) => feature.kind == 'route' && feature.id != route?.id,
             )
             .map(_geometry<LineString>)
             .toList(),
@@ -972,22 +1039,44 @@ class _FloodDemoMapState extends State<FloodDemoMap>
         width: 2,
         dashArray: const [2, 3],
       ),
+      // Incident areas and roads, in the hazard color.
+      PolygonLayer(
+        polygons: incidents
+            .where((f) => f.geometryType == 'Polygon')
+            .map(_geometry<Polygon>)
+            .toList(),
+        color: const Color(0x4DAE3327),
+        outlineColor: _rust,
+      ),
       PolylineLayer(
-        polylines: [if (!_hideActiveRoute) activeRoute],
+        polylines: incidents
+            .where((f) => f.geometryType == 'LineString')
+            .map(_geometry<LineString>)
+            .toList(),
+        color: const Color(0xFFFFFFFF),
+        width: 8,
+      ),
+      PolylineLayer(
+        polylines: incidents
+            .where((f) => f.geometryType == 'LineString')
+            .map(_geometry<LineString>)
+            .toList(),
+        color: _rust,
+        width: 5,
+        dashArray: const [2, 1],
+      ),
+      PolylineLayer(
+        polylines: activeRoute,
         color: const Color(0xFFFFFFFF),
         width: 9,
       ),
-      PolylineLayer(
-        polylines: [if (!_hideActiveRoute) activeRoute],
-        color: _ink,
-        width: 5,
-      ),
+      PolylineLayer(polylines: activeRoute, color: _ink, width: 5),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final features = widget.stage.features;
+    final features = widget.features;
     final safe = MediaQuery.paddingOf(context);
     final viewport = MediaQuery.sizeOf(context);
     final sideWidth = viewport.width > viewport.height
@@ -1013,10 +1102,10 @@ class _FloodDemoMapState extends State<FloodDemoMap>
                   lon: (_bounds.longitudeWest + _bounds.longitudeEast) / 2,
                   lat: (_bounds.latitudeSouth + _bounds.latitudeNorth) / 2,
                 ),
-            initZoom: _previousCamera?.zoom ?? _scenario.minZoom,
+            initZoom: _previousCamera?.zoom ?? _region.minZoom,
             initBearing: _previousCamera?.bearing ?? 0,
-            minZoom: _scenario.minZoom,
-            maxZoom: _scenario.maxZoom,
+            minZoom: _region.minZoom,
+            maxZoom: _region.maxZoom,
             maxPitch: 0,
             maxBounds: _bounds,
           ),
@@ -1031,10 +1120,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
             WidgetLayer(
               allowInteraction: true,
               markers: features
-                  .where(
-                    (f) =>
-                        const ['refuge', 'start', 'closure'].contains(f.kind),
-                  )
+                  .where((f) => f.geometryType == 'Point')
                   .map(_marker)
                   .toList(),
             ),
@@ -1067,8 +1153,8 @@ class _FloodDemoMapState extends State<FloodDemoMap>
             elevation: 3,
             shadowColor: Colors.black,
             child: IconButton(
-              tooltip: 'Show whole route',
-              onPressed: _controller == null ? null : _showWholeRoute,
+              tooltip: 'Show everything on the map',
+              onPressed: _controller == null ? null : _showEverything,
               icon: const Icon(Icons.center_focus_strong_outlined),
               color: const Color(0xFFF2F2F2),
             ),
@@ -1153,9 +1239,10 @@ class _FloodDemoMapState extends State<FloodDemoMap>
 
 /// Pulses a ring around [child] a few times after it appears.
 class _Pulse extends StatefulWidget {
-  const _Pulse({required this.child});
+  const _Pulse({super.key, required this.child, required this.color});
 
   final Widget child;
+  final Color color;
 
   @override
   State<_Pulse> createState() => _PulseState();
@@ -1205,7 +1292,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: const Color(0xFFAE3327).withValues(alpha: 1 - t),
+                  color: widget.color.withValues(alpha: 1 - t),
                   width: 3,
                 ),
               ),

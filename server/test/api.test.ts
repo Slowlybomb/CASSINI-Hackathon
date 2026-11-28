@@ -103,7 +103,14 @@ describe('incidents API', () => {
   });
 });
 
-describe('updates API for phones', () => {
+describe('updates API for phones and dashboards', () => {
+  it('prevents caches from serving a stale snapshot after a change notification', async () => {
+    const response = await fetch(`${base}/updates`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    await response.body?.cancel();
+  });
+
   it('returns changes and deletions since a revision', async () => {
     const { body: start } = await call('GET', '/health');
     const { body: refuge } = await call('POST', '/refuges', { name: 'Library', position: [32.62, 46.64] });
@@ -131,5 +138,49 @@ describe('routing', () => {
   it('answers unknown paths and methods', async () => {
     assert.equal((await call('GET', '/nope')).status, 404);
     assert.equal((await call('PUT', '/refuges')).status, 405);
+  });
+});
+
+describe('flood areas API', () => {
+  const square = (lon: number, lat: number) => [[
+    [lon, lat], [lon + 0.01, lat], [lon + 0.01, lat + 0.01], [lon, lat + 0.01], [lon, lat],
+  ]];
+
+  it('creates a flood area as a "flood" feature with its source and credit', async () => {
+    const { status, body } = await call('POST', '/floods', {
+      name: 'Observed flood water',
+      geometry: { type: 'MultiPolygon', coordinates: [square(32.6, 46.6), square(32.7, 46.6)] },
+      source: 'UNOSAT, ICEYE radar',
+      observedAt: '2023-06-07T13:01:00Z',
+      attribution: 'Flood extent: UNOSAT / ICEYE, CC BY-SA',
+    });
+    assert.equal(status, 201);
+    assert.equal(body.properties.kind, 'flood');
+    assert.equal(body.properties.label, 'Observed flood water');
+    assert.equal(body.properties.observedAt, '2023-06-07T13:01:00Z');
+    assert.equal(body.properties.attribution, 'Flood extent: UNOSAT / ICEYE, CC BY-SA');
+    assert.equal(body.properties.simulated, false);
+    assert.equal(body.geometry.type, 'MultiPolygon');
+  });
+
+  it('rejects an open ring and a point', async () => {
+    const open = await call('POST', '/floods', {
+      name: 'Bad', geometry: { type: 'Polygon', coordinates: [[[32.6, 46.6], [32.61, 46.6], [32.61, 46.61], [32.6, 46.62]]] },
+    });
+    assert.equal(open.status, 400);
+    const point = await call('POST', '/floods', { name: 'Bad', geometry: { type: 'Point', coordinates: [32.6, 46.6] } });
+    assert.equal(point.status, 400);
+  });
+
+  it('sends created and deleted flood areas to phones', async () => {
+    const { body: start } = await call('GET', '/health');
+    const { body: flood } = await call('POST', '/floods', { name: 'Riverbank', geometry: { type: 'Polygon', coordinates: square(32.5, 46.5) } });
+    const { body: changes } = await call('GET', `/updates?since=${start.revision}`);
+    assert.deepEqual(changes.floods.features.map((f: { id: string }) => f.id), [flood.id]);
+
+    await call('DELETE', `/floods/${flood.id}`);
+    const { body: after } = await call('GET', `/updates?since=${changes.revision}`);
+    assert.equal(after.floods.features.length, 0);
+    assert.deepEqual(after.deleted.floods, [flood.id]);
   });
 });

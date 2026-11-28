@@ -1,51 +1,192 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
+import '../data/local_store.dart';
+import '../data/map_feature.dart';
+import '../data/region_config.dart';
+import '../data/server_discovery.dart';
+import '../data/sync_controller.dart';
 import 'feature_details.dart';
-import 'flood_demo_map.dart';
-import 'flood_scenario.dart';
-import 'flood_stage_store.dart';
-import 'replay_timeline.dart';
+import 'hazard_map.dart';
+import 'how_it_works.dart';
+import 'recent_changes.dart';
+import 'server_sheet.dart';
 
-class FloodDemoScreen extends StatefulWidget {
-  const FloodDemoScreen({super.key});
+/// The app's main screen: refuges and incidents from the SAOL server on an
+/// offline-capable map.
+class HazardMapScreen extends StatefulWidget {
+  const HazardMapScreen({super.key});
 
   @override
-  State<FloodDemoScreen> createState() => _FloodDemoScreenState();
+  State<HazardMapScreen> createState() => _HazardMapScreenState();
 }
 
-class _FloodDemoScreenState extends State<FloodDemoScreen> {
-  final _store = FloodStageStore();
-  late final Future<FloodScenario> _scenario = _loadScenario();
-  FloodStage _stage = FloodStage.initial;
-  bool _saving = false;
-  bool _showReport = false;
-  Timer? _reportTimer;
+class _HazardMapScreenState extends State<HazardMapScreen> {
+  late final Future<void> _ready = _start();
+  RegionConfig? _region;
+  SyncController? _sync;
+  StreamSubscription<Arrival>? _arrivals;
+  StreamSubscription<List<ConnectivityResult>>? _connectivity;
+  bool _online = true;
+
+  /// Features to draw, rebuilt only when the data changes so the map does
+  /// not redraw every layer on each frame.
+  LocalSnapshot? _drawn;
+  List<MapFeature> _visible = const [];
+
+  Arrival? _banner;
+  Set<String> _highlighted = const {};
+  Timer? _bannerTimer;
+  Timer? _highlightTimer;
+
+  Future<void> _start() async {
+    final region = await RegionConfig.load();
+    final support = await getApplicationSupportDirectory();
+    final sync = SyncController(
+      store: LocalStore(Directory('${support.path}/saol')),
+      findServer: const ServerDiscovery().find,
+    );
+    final connectivity = Connectivity();
+    try {
+      _online = _isOnline(await connectivity.checkConnectivity());
+    } catch (error) {
+      debugPrint('Could not read connectivity: $error');
+    }
+    sync.setOnline(_online);
+    _connectivity = connectivity.onConnectivityChanged.listen((results) {
+      final online = _isOnline(results);
+      if (online == _online || !mounted) return;
+      setState(() => _online = online);
+      sync.setOnline(online);
+    });
+    sync.addListener(_onSync);
+    _arrivals = sync.arrivals.listen(_onArrival);
+    _region = region;
+    _sync = sync;
+    await sync.start();
+  }
+
+  static bool _isOnline(List<ConnectivityResult> results) =>
+      results.isNotEmpty && !results.contains(ConnectivityResult.none);
+
+  void _onSync() {
+    final snapshot = _sync!.snapshot;
+    if (!identical(snapshot, _drawn)) {
+      _drawn = snapshot;
+      _visible = List.unmodifiable(snapshot.visible);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onArrival(Arrival arrival) {
+    if (!mounted) return;
+    unawaited(HapticFeedback.heavyImpact());
+    _bannerTimer?.cancel();
+    _highlightTimer?.cancel();
+    setState(() {
+      _banner = arrival;
+      _highlighted = {for (final f in arrival.features) f.id};
+    });
+    _bannerTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _banner = null);
+    });
+    _highlightTimer = Timer(const Duration(seconds: 30), () {
+      if (mounted) setState(() => _highlighted = const {});
+    });
+  }
 
   @override
   void dispose() {
-    _reportTimer?.cancel();
+    _bannerTimer?.cancel();
+    _highlightTimer?.cancel();
+    unawaited(_arrivals?.cancel());
+    unawaited(_connectivity?.cancel());
+    _sync?.removeListener(_onSync);
+    _sync?.dispose();
     super.dispose();
   }
 
-  String _routeSummary(FloodScenario scenario, ScenarioStage stage) {
-    final distance = stage.route.distanceM;
-    if (distance == null) return '';
-    final previous = scenario.initial.route.distanceM;
-    final extra = stage == scenario.closure && previous != null
-        ? (distance - previous).round()
-        : 0;
-    return [
-      routeLength(distance),
-      if (extra > 0) '+$extra m to avoid the closure',
-    ].join(' · ');
+  void _showDetails(List<MapFeature> features, {String? title}) =>
+      showFeatureDetails(
+        context,
+        features,
+        now: DateTime.now().toUtc(),
+        title: title,
+      );
+
+  /// Hazards first, then refuges.
+  List<MapFeature> _byImportance(Iterable<MapFeature> features) => [
+    for (final kind in const ['closure', 'incident', 'flood', 'refuge'])
+      ...RecentChanges.newestFirst(features.where((f) => f.kind == kind)),
+  ];
+
+  /// The connection state as a dot colour and a few words.
+  (Color, String) _status(SyncController sync) {
+    final synced = sync.snapshot.syncedAt;
+    final last = synced == null ? null : formatUtc(context, synced);
+    const live = Color(0xFFF2F2F2);
+    const idle = Color(0xFF8A8A8A);
+    const problem = Color(0xFFE0705F);
+    if (!_online) {
+      return (idle, last == null ? 'Offline' : 'Offline · data from $last');
+    }
+    return switch (sync.state) {
+      _ when sync.live => (live, 'Live updates'),
+      SyncState.searching || SyncState.notConfigured => (
+        idle,
+        last == null
+            ? 'Looking for the server…'
+            : 'Reconnecting · data from $last',
+      ),
+      SyncState.syncing when last == null => (idle, 'Connecting…'),
+      SyncState.failed => (
+        problem,
+        last == null
+            ? 'Server not reachable'
+            : 'Reconnecting · data from $last',
+      ),
+      _ => (live, 'Connected · checked $last'),
+    };
   }
 
-  Widget _reportBanner(ScenarioStage stage) {
-    final closure = stage.features.firstWhere((f) => f.kind == 'closure');
+  Widget _statusLine(SyncController sync) {
+    final (color, text) = _status(sync);
     final theme = Theme.of(context);
+    return Row(
+      children: [
+        _StatusDot(color: color, pulsing: sync.live && _online),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _reportBanner(Arrival arrival) {
+    final first = _byImportance(arrival.features).first;
+    final more = arrival.features.length - 1;
+    final hazard = first.kind != 'refuge';
+    final theme = Theme.of(context);
+    final kind = first.kind == 'refuge'
+        ? 'Refuge ${first.status == 'open' || first.status == null ? 'open' : first.status}'
+        : first.kind == 'flood'
+        ? 'Flood area'
+        : first.resolved
+        ? '${first.typeLabel ?? 'Incident'} resolved'
+        : first.typeLabel ?? 'Incident';
     return Semantics(
       liveRegion: true,
       child: Material(
@@ -53,19 +194,29 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _showDetails([closure], stage.updatedAt),
+          onTap: () => _showDetails(
+            _byImportance(arrival.features),
+            title: 'New update',
+          ),
           child: Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(
-                left: BorderSide(color: Color(0xFFAE3327), width: 4),
+                left: BorderSide(
+                  color: hazard
+                      ? const Color(0xFFAE3327)
+                      : const Color(0xFFF2F2F2),
+                  width: 4,
+                ),
               ),
             ),
             padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
             child: Row(
               children: [
-                const Icon(
-                  Icons.warning_amber_rounded,
-                  color: Color(0xFFF4B4A9),
+                Icon(
+                  hazard ? Icons.warning_amber_rounded : Icons.home_rounded,
+                  color: hazard
+                      ? const Color(0xFFF4B4A9)
+                      : const Color(0xFFF2F2F2),
                   size: 22,
                 ),
                 const SizedBox(width: 10),
@@ -74,15 +225,18 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'New hazard report',
+                        'New update · $kind',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      Text(closure.label, style: theme.textTheme.bodySmall),
+                      Text(first.label, style: theme.textTheme.bodySmall),
                       Text(
-                        '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(stage.updatedAt), alwaysUse24HourFormat: true)} UTC · '
-                        'simulated satellite relay',
+                        [
+                          'From the SAOL server',
+                          if (more > 0)
+                            '$more more change${more == 1 ? '' : 's'}',
+                        ].join(' · '),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -98,230 +252,213 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
     );
   }
 
-  Future<FloodScenario> _loadScenario() async {
-    final scenario = await FloodScenario.load();
-    try {
-      _stage = await _store.load(scenario.id);
-    } catch (error) {
-      debugPrint('Could not restore flood stage: $error');
-    }
-    return scenario;
-  }
+  Widget _panel(SyncController sync) {
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
+    final muted = textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final strong = textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
+    int count(bool Function(MapFeature) test) => _visible.where(test).length;
+    final open = count(
+      (f) => f.kind == 'refuge' && (f.status == null || f.status == 'open'),
+    );
+    final incidents = count((f) => f.kind == 'closure' || f.kind == 'incident');
+    final floods = count((f) => f.kind == 'flood');
+    String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 
-  Future<void> _changeStage(
-    FloodScenario scenario, [
-    FloodStage? target,
-  ]) async {
-    if (_saving) return;
-    final next =
-        target ??
-        (_stage == FloodStage.initial
-            ? FloodStage.closure
-            : FloodStage.initial);
-    if (next == _stage) return;
-    setState(() => _saving = true);
-    try {
-      await _store.save(scenario.id, next);
-      if (!mounted) return;
-      _reportTimer?.cancel();
-      setState(() {
-        _stage = next;
-        _showReport = next == FloodStage.closure;
-      });
-      if (next == FloodStage.closure) {
-        unawaited(HapticFeedback.heavyImpact());
-        _reportTimer = Timer(const Duration(seconds: 7), () {
-          if (mounted) setState(() => _showReport = false);
-        });
-      } else {
-        unawaited(HapticFeedback.lightImpact());
-      }
-    } catch (error) {
-      debugPrint('Could not save flood stage: $error');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not save the update. Try again.'),
+    final (String heading, String line, String? note) = switch (null) {
+      _ when _visible.isNotEmpty => (
+        'Refuges and hazards',
+        [
+          plural(open, 'open refuge'),
+          plural(incidents, 'incident'),
+          if (floods > 0) plural(floods, 'flood area'),
+        ].join(' · '),
+        null,
+      ),
+      _ when sync.snapshot.syncedAt != null => (
+        'Refuges and hazards',
+        'Nothing reported yet',
+        'Refuges and hazards appear here as soon as authorities publish them.',
+      ),
+      _ when !_online => (
+        'Waiting for data',
+        'No data saved on this phone',
+        'Connect to the emergency Wi-Fi to download refuges and hazards.',
+      ),
+      _ => (
+        'Waiting for data',
+        'Connecting to emergency services…',
+        'Stay on the emergency Wi-Fi. This happens automatically.',
+      ),
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(heading, style: muted),
+                      Text(line, style: strong),
+                      if (note != null) Text(note, style: muted),
+                    ],
+                  ),
+                ),
+              ),
+              if (_visible.isNotEmpty)
+                IconButton(
+                  tooltip: 'Refuge and hazard details',
+                  onPressed: () => _showDetails(
+                    _byImportance(_visible),
+                    title: 'Refuges and hazards',
+                  ),
+                  icon: const Icon(Icons.info_outline),
+                ),
+            ],
           ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  String _timeLabel(DateTime date) => formatUtc(context, date);
-
-  void _showDetails(
-    List<ScenarioFeature> features,
-    DateTime updatedAt, {
-    String? title,
-  }) =>
-      showFeatureDetails(context, features, updatedAt: updatedAt, title: title);
-
-  List<TimelineEvent> _timeline(FloodScenario scenario) {
-    final radar = scenario.initial.features
-        .where((f) => f.kind == 'flood' && f.observedAt != null)
-        .map((f) => f.observedAt!)
-        .where((time) => time.isBefore(scenario.initial.updatedAt))
-        .firstOrNull;
-    return [
-      if (radar != null)
-        TimelineEvent(
-          time: radar,
-          label: 'Radar pass',
-          color: const Color(0xFF2265A4),
         ),
-      TimelineEvent(
-        time: scenario.initial.updatedAt,
-        label: 'Route planned',
-        stage: FloodStage.initial,
-      ),
-      TimelineEvent(
-        time: scenario.closure.updatedAt,
-        label: 'Closure report',
-        stage: FloodStage.closure,
-      ),
-    ];
+        if (_visible.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: RecentChanges(
+              features: _visible,
+              highlighted: _highlighted,
+              onSelect: (feature) => _showDetails([feature]),
+            ),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Text(
+          'Follow official emergency instructions.',
+          style: muted?.copyWith(fontSize: 11),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: FutureBuilder<FloodScenario>(
-      future: _scenario,
+    body: FutureBuilder<void>(
+      future: _ready,
       builder: (context, snapshot) {
-        final scenario = snapshot.data;
-        if (scenario == null) {
+        final region = _region;
+        final sync = _sync;
+        if (snapshot.connectionState != ConnectionState.done ||
+            region == null ||
+            sync == null) {
           return Center(
             child: snapshot.hasError
-                ? const Text('Could not open the bundled flood scenario.')
+                ? const Text('Could not open the map settings.')
                 : const CircularProgressIndicator(
                     semanticsLabel: 'Opening map',
                   ),
           );
         }
-        final stage = scenario.stage(_stage);
-        final replayed = _stage == FloodStage.closure;
-        final theme = Theme.of(context);
-        final textTheme = theme.textTheme;
-        final muted = textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        );
-        final compactCopy = MediaQuery.textScalerOf(context).scale(16) > 25;
-        return FloodDemoMap(
-          scenario: scenario,
-          stage: stage,
-          onFeatureSelected: (feature) =>
-              _showDetails([feature], stage.updatedAt),
-          banner: _showReport ? _reportBanner(stage) : null,
-          header: Semantics(
-            liveRegion: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(scenario.title, style: textTheme.titleMedium),
-                Text(
-                  'Simulated · ${_timeLabel(stage.updatedAt)}',
-                  style: muted,
-                ),
-              ],
-            ),
+        final textTheme = Theme.of(context).textTheme;
+        return HazardMap(
+          region: region,
+          features: _visible,
+          online: _online,
+          highlighted: _highlighted,
+          onFeatureSelected: (feature) => _showDetails([feature]),
+          onHowItWorks: () => showHowItWorks(
+            context,
+            connected: sync.state == SyncState.synced,
+            live: sync.live,
           ),
-          routePanel: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                liveRegion: true,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Route to refuge', style: muted),
-                          Text(
-                            compactCopy
-                                ? (replayed ? 'Detour' : 'Bridge route')
-                                : stage.route.label,
-                            style: textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (_routeSummary(scenario, stage) case final summary
-                              when summary.isNotEmpty)
-                            Text(summary, style: muted),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Route and hazard details',
-                      onPressed: () => _showDetails(
-                        [
-                          // Hazards first, then the way out.
-                          for (final kind in const [
-                            'closure',
-                            'flood',
-                            'refuge',
-                            'start',
-                          ])
-                            ...stage.features.where((f) => f.kind == kind),
-                        ]..insert(
-                          stage.features
-                              .where(
-                                (f) => f.kind == 'closure' || f.kind == 'flood',
-                              )
-                              .length,
-                          stage.route,
-                        ),
-                        stage.updatedAt,
-                        title: 'Route and hazards',
-                      ),
-                      icon: const Icon(Icons.info_outline),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+          banner: _banner == null ? null : _reportBanner(_banner!),
+          // Long-pressing the title opens the server address, for setting
+          // it by hand if the phone cannot find the server by itself.
+          header: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: () => showServerSheet(context, sync),
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: ReplayTimeline(
-                      events: _timeline(scenario),
-                      current: _stage,
-                      onSelect: _saving
-                          ? null
-                          : (target) => _changeStage(scenario, target),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(44, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        backgroundColor: const Color(0xFFF2F2F2),
-                        foregroundColor: Colors.black,
-                      ),
-                      onPressed: _saving ? null : () => _changeStage(scenario),
-                      icon: Icon(
-                        replayed ? Icons.restart_alt : Icons.play_arrow,
-                      ),
-                      label: Text(replayed ? 'Reset' : 'Replay'),
-                    ),
-                  ),
+                  Text(region.name, style: textTheme.titleMedium),
+                  const SizedBox(height: 2),
+                  _statusLine(sync),
                 ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Follow official emergency instructions.',
-                style: muted?.copyWith(fontSize: 11),
-              ),
-            ],
+            ),
           ),
+          routePanel: _panel(sync),
         );
       },
+    ),
+  );
+}
+
+/// A small dot showing the connection; it glows while updates are live.
+class _StatusDot extends StatefulWidget {
+  const _StatusDot({required this.color, required this.pulsing});
+
+  final Color color;
+  final bool pulsing;
+
+  @override
+  State<_StatusDot> createState() => _StatusDotState();
+}
+
+class _StatusDotState extends State<_StatusDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _glow = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pulsing) _glow.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StatusDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.pulsing && !_glow.isAnimating) {
+      _glow.repeat(reverse: true);
+    } else if (!widget.pulsing && _glow.isAnimating) {
+      _glow.stop();
+      _glow.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _glow.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _glow,
+    builder: (context, _) => Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        color: widget.color,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: widget.color.withValues(alpha: 0.6 * _glow.value),
+            blurRadius: 6,
+            spreadRadius: 1.5 * _glow.value,
+          ),
+        ],
+      ),
     ),
   );
 }

@@ -87,7 +87,7 @@ export function SituationPanel(props: Props) {
                     <span className="muted small">
                       {kindLabel(feature.kind)}{feature.observedAt && ` · ${formatUtc(feature.observedAt)}`}
                     </span>
-                    {feature.observedAt && situation.updatedAt && (
+                    {feature.properties.revision === undefined && feature.observedAt && situation.updatedAt && (
                       <span className="muted small">{formatRelative(feature.observedAt, situation.updatedAt)}</span>
                     )}
                   </span>

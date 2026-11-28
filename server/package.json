@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/main.ts",
+    "import-floods": "node src/import-floods.ts",
     "dev": "node --watch src/main.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"

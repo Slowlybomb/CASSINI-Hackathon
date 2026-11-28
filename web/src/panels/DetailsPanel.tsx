@@ -134,7 +134,9 @@ function FeatureDetails({ situation, id }: { situation: Situation; id: string })
         <dt>Time</dt>
         <dd>
           {feature.observedAt ? formatUtc(feature.observedAt) : 'Time unavailable'}
-          {feature.observedAt && situation.updatedAt && <span className="muted"> · {formatRelative(feature.observedAt, situation.updatedAt)}</span>}
+          {feature.properties.revision === undefined && feature.observedAt && situation.updatedAt && (
+            <span className="muted"> · {formatRelative(feature.observedAt, situation.updatedAt)}</span>
+          )}
         </dd>
         {feature.distanceM && (<><dt>Length</dt><dd>{formatDistance(feature.distanceM)}</dd></>)}
         <dt>Source</dt>

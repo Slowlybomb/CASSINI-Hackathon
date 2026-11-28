@@ -1,38 +1,39 @@
 # SAOL mobile app
 
-SAOL is a Flutter iPhone prototype for viewing a flood scenario and reopening a prepared refuge route when mobile data is unavailable. The Kherson exercise pairs an observed historical flood footprint with a simulated road closure so you can see why the displayed route changes.
+SAOL is a Flutter iPhone app that shows refuges, incidents, and flood areas published by emergency services on a map of Kherson, and keeps them available when mobile data and the internet are down. Authorities enter the data in the [dashboard](../web/README.md); the phone downloads it from the [SAOL server](../server/README.md).
 
 ## What you see on the map
 
 | On screen | What it represents |
 | --- | --- |
 | **Map** | OpenFreeMap streets and place labels using OpenStreetMap data. |
-| **Satellite** | EOxCloudless imagery made from 2023 Copernicus Sentinel-2 scenes. It provides visual context for the same area. |
-| **Blue flood area** | Water observed by ICEYE radar and mapped by UNOSAT on 7 June 2023. This historical footprint stays visible in both map modes. |
-| **Teal route, start, and refuge** | A prepared exercise route, a simulated starting point, and a simulated refuge. Follow official emergency instructions for real incidents. |
-| **Simulated closure** | The Pankrativskyi Bridge closure introduced by the replay. Tap it or open **Route and hazard details** to see the source and timestamp. |
+| **Satellite** | EOxCloudless imagery made from 2023 Copernicus Sentinel-2 scenes, for visual context. |
+| **House markers** | Refuges from the server. A grey house with **Full** or **Closed** is not taking people. |
+| **Red markers, lines and areas** | Active incidents from the server: closures, flooded roads, people trapped and more. Resolved incidents are hidden. |
+| **Blue areas** | Flood areas from the server, such as outlines traced from satellite radar, with their source and credit. |
+| **New update banner** | Appears when the server reports a change; the changed markers pulse. |
 
-The top timestamp belongs to the simulated scenario stage. The feature details show the observation time supplied by that feature's source. The Sentinel-2 mosaic is background imagery from across 2023. The blue flood footprint comes from the dated ICEYE observation. [Scenario sources and attribution](assets/scenarios/flood_demo/sources.md)
+The dot under the region name shows the connection: a glowing white dot for **Live updates**, grey while connecting or offline, red when the server stopped answering. **How it works** shows which parts of the system are connected. Tap any marker, a recent change, or the info button for the source, status, and report time.
 
-To view the scenario in a browser without building the app, use the [scenario preview](assets/scenarios/flood_demo/preview/index.html). It is a separate tool and is not bundled with the app.
+## Connect to the server
 
-## Walk through the iPhone demo
+The app connects by itself. Start the server on a laptop (`cd server && npm start`) and put the iPhone on the same Wi-Fi. The server announces itself with Bonjour, and the app finds it, downloads everything, and then hears about each change instantly, checking again every 30 seconds. Allow local network access the first time iOS asks. If the laptop moves to another network, the app finds the server at its new address and keeps its saved data.
 
-1. **Open SAOL on Wi-Fi.** The initial route crosses the Pankrativskyi Bridge. Switch between **Map** and **Satellite** to see the same route and flood layer over different basemaps.
-2. **Tap Download** in the top panel. The app saves both basemaps for the configured Kherson area and zoom range. Wait for **Offline maps ready** before disconnecting.
-3. **Tap Replay, or 16:30 on the timeline.** The simulated bridge closure appears and pulses, a hazard report banner shows, the route changes to the prepared detour, and the stage timestamp advances from **14:00 to 16:30 UTC on 7 June 2023**. Both prepared routes avoid the observed flood footprint. The simulated bridge closure is the reason for the detour.
-4. **Turn on airplane mode and switch Wi-Fi off.** Force-close SAOL from the app switcher and reopen it from the Home Screen. Check that the detour, closure, refuge, and timestamp persist. Switch between the saved basemaps to check both downloads.
-5. **Tap Reset** to bring back the initial route and timestamp. The downloaded maps stay on the phone.
+If the network blocks Bonjour, long-press the region name to enter the server address by hand, or build with `--dart-define=SAOL_SERVER_URL=http://172.20.10.12:8787`. The app allows plain HTTP only to local network addresses.
 
-If neither basemap can open, the app draws the bundled route and hazards over a plain background. The download, Satellite mode, and replay were checked on the Pro Max simulator. The physical iPhone airplane-mode rehearsal is tracked in the [acceptance checklist](PLAN.md#acceptance-checks).
+## Use it offline
 
-## How the prototype works
+1. On Wi-Fi, tap **Download** in the top panel to save the road and satellite maps for the Kherson area.
+2. Let the app sync with the server once.
+3. Turn on airplane mode. The header shows **Offline**, and the last refuges, incidents, and maps stay on screen, including after a force-close and relaunch. When the connection returns, the app catches up with every change it missed.
 
-1. **Load the exercise.** [scenario.json](assets/scenarios/flood_demo/scenario.json) sets the Kherson map bounds, styles, attribution, and stages. [features.geojson](assets/scenarios/flood_demo/features.geojson) supplies the flood polygon, closure point, refuge, starting point, and two precomputed routes.
-2. **Draw the current stage.** [FloodDemoScreen](lib/flood_demo/flood_demo_screen.dart) handles replay, reset, and feature details. [FloodDemoMap](lib/flood_demo/flood_demo_map.dart) uses MapLibre to draw the features listed for the active stage over the chosen basemap.
-3. **Save the stage and maps.** [FloodStageStore](lib/flood_demo/flood_stage_store.dart) stores the selected stage per scenario on the phone. MapLibre manages the two offline regions. The [iOS map request handler](ios/Runner/MapNetworkProtocol.swift) serves the bundled satellite style, identifies SAOL to tile servers, and limits concurrent map requests.
+## How the app works
 
-Replay selects a route prepared before the demo. AI-assisted hazard detection and routing, the field telemetry uplink through Kinéis, and delivery of fresh updates to a disconnected phone are separate workstreams. [System architecture](../README.md#system-architecture)
+1. **Region.** [region.json](assets/config/region.json) sets the Kherson bounds, zoom range, and the two basemaps with their credits. Basemap sources and licenses are in [sources.md](assets/config/sources.md).
+2. **Sync.** [ServerDiscovery](lib/data/server_discovery.dart) finds the server with the native [Bonjour browser](ios/Runner/ServerDiscovery.swift). [SyncController](lib/data/sync_controller.dart) asks the server for changes since the last revision it saw (`GET /api/v1/updates?since=N`), listens to `GET /api/v1/events` while online, and saves the result with [LocalStore](lib/data/local_store.dart) so it survives an offline relaunch. [MapFeature](lib/data/map_feature.dart) validates every feature before it is drawn.
+3. **Map.** [HazardMapScreen](lib/hazard_map/hazard_map_screen.dart) owns the panels, banner, and server settings. [HazardMap](lib/hazard_map/hazard_map.dart) draws the features with MapLibre and manages the offline basemaps. The [iOS map request handler](ios/Runner/MapNetworkProtocol.swift) serves the bundled satellite style, identifies SAOL to tile servers, and limits concurrent map requests.
+
+The app shows only data from the server. The Kherson flood scenario in [assets/scenarios/flood_demo](assets/scenarios/flood_demo/sources.md) is kept for the browser preview and is not bundled with the app. Routing, field telemetry through Kinéis, and Earth observation are separate workstreams. [System architecture](../README.md#system-architecture)
 
 ## Run on an iPhone
 

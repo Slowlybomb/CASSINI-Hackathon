@@ -14,6 +14,7 @@
 .situation-map {
   position: absolute;
   inset: 0;
+  background: radial-gradient(ellipse at 60% 50%, #171a20, #090a0c 72%);
 }
 
 /* Dark gradient behind the top bar so it reads over bright tiles. */
@@ -354,13 +355,17 @@
   position: absolute;
   left: var(--margin);
   bottom: 10px;
-  max-width: calc(100% - 140px);
+  max-width: calc(100% - 240px);
   padding: 3px 8px;
   background: var(--surface);
   border-radius: 6px;
   font-size: var(--size-credit);
   color: var(--text-muted);
   z-index: 2;
+}
+
+.has-field-reports .credit-line {
+  max-width: calc(100% - var(--panel-width) - 252px);
 }
 
 /* ---------------------------------------------------------------- Map markers */
@@ -427,8 +432,142 @@
 }
 
 .maplibregl-ctrl-bottom-right {
-  right: calc(var(--panel-width) + var(--margin) * 2);
-  bottom: 30px;
+  right: 4px;
+  bottom: 52px;
+}
+
+.has-field-reports .maplibregl-ctrl-bottom-right,
+.has-field-reports .camera-controls {
+  margin-right: calc(var(--panel-width) + var(--margin));
+}
+
+.maplibregl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+}
+
+.camera-controls {
+  position: absolute;
+  right: var(--margin);
+  bottom: var(--margin);
+  background: var(--surface);
+  z-index: 2;
+}
+
+.camera-controls button {
+  min-height: 44px;
+  color: var(--text);
+}
+
+.camera-controls button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.camera-controls button:not(:disabled):hover {
+  background: var(--selected);
+}
+
+.globe-pin {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  margin-left: -16px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.globe-pin::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.globe-pin:hover {
+  background: var(--selected);
+}
+
+.situation-map.is-globe-overview:not(.is-drawing) .globe-pin:not(.maplibregl-marker-covered) {
+  display: flex;
+}
+
+.situation-tab {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .history-slider { width: 110px; }
+  .history-range { display: none; }
+}
+
+@media (max-width: 760px) {
+  .dashboard { --top-bar-height: 108px; }
+
+  .top-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+
+  .top-bar-live {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 0;
+  }
+
+  .clock { min-width: 0; font-size: var(--size-secondary); }
+  .history-slider { flex: 1; min-width: 48px; max-width: 160px; }
+  .top-bar-title p { flex-wrap: wrap; }
+  .top-bar .segmented button { padding-inline: 8px; }
+
+  .situation-tab {
+    display: block;
+    position: absolute;
+    top: calc(var(--margin) * 2 + var(--top-bar-height) + 8px);
+    left: var(--margin);
+    min-height: 44px;
+    background: var(--surface);
+    z-index: 2;
+  }
+
+  .panel {
+    width: min(320px, calc(100% - var(--margin) * 2 - 52px));
+    bottom: auto;
+    max-height: 48%;
+  }
+
+  .panel-left { display: none; margin-top: 52px; }
+  .has-situation-panel .panel-left { display: block; }
+  .details { left: var(--margin); right: var(--margin); bottom: 68px; }
+  .has-field-reports .camera-controls,
+  .has-field-reports .maplibregl-ctrl-bottom-right { margin-right: 0; }
+
+  .credit-line,
+  .has-field-reports .credit-line {
+    max-width: calc(100% - var(--margin) * 2 - 56px);
+    bottom: 66px;
+  }
+
+  .drawing-bar,
+  .error-banner { width: max-content; max-width: calc(100% - var(--margin) * 2); flex-wrap: wrap; }
+}
+
+.situation-map.is-globe-overview .marker,
+.situation-map .maplibregl-marker-covered {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot { animation: none; }
 }
 
 /* ---------------------------------------------------------------- Error */

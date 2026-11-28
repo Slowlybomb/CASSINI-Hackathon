@@ -1,4 +1,4 @@
-// The SQLite database: refuges, incidents and the change counter.
+// The SQLite database: refuges, incidents, flood areas and the change counter.
 //
 // Every write gets the next value of a global revision counter. Deleted records
 // are kept with `deletedAt` set, so a phone that was offline can ask for
@@ -6,9 +6,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { Incident, IncidentInput, Refuge, RefugeInput } from './types.ts';
+import type { FloodArea, FloodAreaInput, Incident, IncidentInput, Refuge, RefugeInput } from './types.ts';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const SCHEMA = `
   CREATE TABLE meta (
@@ -48,6 +48,23 @@ const SCHEMA = `
   CREATE INDEX incidents_revision ON incidents (revision);
 `;
 
+/** Added in schema version 2. */
+const FLOOD_AREAS = `
+  CREATE TABLE flood_areas (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    geometry    TEXT NOT NULL,  -- GeoJSON Polygon or MultiPolygon
+    source      TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    attribution TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    deleted_at  TEXT,
+    revision    INTEGER NOT NULL
+  );
+  CREATE INDEX flood_areas_revision ON flood_areas (revision);
+`;
+
 interface RefugeRow {
   id: string; name: string; lon: number; lat: number; capacity: number | null; status: string;
   created_at: string; updated_at: string; deleted_at: string | null; revision: number;
@@ -59,10 +76,16 @@ interface IncidentRow {
   deleted_at: string | null; revision: number;
 }
 
+interface FloodAreaRow {
+  id: string; name: string; geometry: string; source: string; observed_at: string; attribution: string | null;
+  created_at: string; updated_at: string; deleted_at: string | null; revision: number;
+}
+
 export interface Changes {
   revision: number;
   refuges: Refuge[];    // includes deleted records, with deletedAt set
   incidents: Incident[];
+  floodAreas: FloodArea[];
 }
 
 export class Store {
@@ -186,6 +209,59 @@ export class Store {
   }
 
   // -------------------------------------------------------------------------
+  // Flood areas
+  // -------------------------------------------------------------------------
+
+  listFloodAreas(): FloodArea[] {
+    return (this.db.prepare('SELECT * FROM flood_areas WHERE deleted_at IS NULL ORDER BY observed_at DESC').all() as unknown as FloodAreaRow[])
+      .map(toFloodArea);
+  }
+
+  getFloodArea(id: string): FloodArea | null {
+    const row = this.db.prepare('SELECT * FROM flood_areas WHERE id = ? AND deleted_at IS NULL').get(id) as unknown as FloodAreaRow | undefined;
+    return row ? toFloodArea(row) : null;
+  }
+
+  createFloodArea(input: FloodAreaInput): FloodArea {
+    const id = randomUUID();
+    this.write((revision, now) => {
+      this.db.prepare(`
+        INSERT INTO flood_areas (id, name, geometry, source, observed_at, attribution, created_at, updated_at, revision)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id, input.name, JSON.stringify(input.geometry), input.source, input.observedAt ?? now,
+        input.attribution, now, now, revision,
+      );
+    });
+    return this.getFloodArea(id) as FloodArea;
+  }
+
+  updateFloodArea(id: string, patch: Partial<FloodAreaInput>): FloodArea | null {
+    const current = this.getFloodArea(id);
+    if (!current) return null;
+    const next = { ...current, ...patch };
+    this.write((revision, now) => {
+      this.db.prepare(`
+        UPDATE flood_areas SET name = ?, geometry = ?, source = ?, observed_at = ?, attribution = ?,
+          updated_at = ?, revision = ?
+        WHERE id = ?
+      `).run(
+        next.name, JSON.stringify(next.geometry), next.source, next.observedAt, next.attribution,
+        now, revision, id,
+      );
+    });
+    return this.getFloodArea(id);
+  }
+
+  deleteFloodArea(id: string): boolean {
+    if (!this.getFloodArea(id)) return false;
+    this.write((revision, now) => {
+      this.db.prepare('UPDATE flood_areas SET deleted_at = ?, updated_at = ?, revision = ? WHERE id = ?').run(now, now, revision, id);
+    });
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
   // Sync
   // -------------------------------------------------------------------------
 
@@ -193,7 +269,13 @@ export class Store {
   changesSince(since: number): Changes {
     const refuges = this.db.prepare('SELECT * FROM refuges WHERE revision > ? ORDER BY revision').all(since) as unknown as RefugeRow[];
     const incidents = this.db.prepare('SELECT * FROM incidents WHERE revision > ? ORDER BY revision').all(since) as unknown as IncidentRow[];
-    return { revision: this.revision(), refuges: refuges.map(toRefuge), incidents: incidents.map(toIncident) };
+    const floodAreas = this.db.prepare('SELECT * FROM flood_areas WHERE revision > ? ORDER BY revision').all(since) as unknown as FloodAreaRow[];
+    return {
+      revision: this.revision(),
+      refuges: refuges.map(toRefuge),
+      incidents: incidents.map(toIncident),
+      floodAreas: floodAreas.map(toFloodArea),
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -218,9 +300,11 @@ export class Store {
   private migrate(): void {
     const { user_version: version } = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
     if (version === SCHEMA_VERSION) return;
-    if (version !== 0) throw new Error(`Unknown database schema version ${version}`);
+    if (version > SCHEMA_VERSION) throw new Error(`Unknown database schema version ${version}`);
     this.db.exec('BEGIN');
-    this.db.exec(SCHEMA);
+    if (version === 0) this.db.exec(SCHEMA);
+    // Version 1 databases keep their refuges and incidents and gain flood areas.
+    this.db.exec(FLOOD_AREAS);
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     this.db.exec('COMMIT');
   }
@@ -250,6 +334,21 @@ function toIncident(row: IncidentRow): Incident {
     description: row.description,
     geometry: JSON.parse(row.geometry),
     reportedAt: row.reported_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    deletedAt: row.deleted_at,
+    revision: row.revision,
+  };
+}
+
+function toFloodArea(row: FloodAreaRow): FloodArea {
+  return {
+    id: row.id,
+    name: row.name,
+    geometry: JSON.parse(row.geometry),
+    source: row.source,
+    observedAt: row.observed_at,
+    attribution: row.attribution,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,

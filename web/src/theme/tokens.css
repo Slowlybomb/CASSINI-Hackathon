@@ -39,7 +39,7 @@
   /* Layout */
   --margin: 12px;
   --radius: 10px;
-  --panel-width: 320px;
+  --panel-width: min(320px, 32vw);
   --top-bar-height: 56px;
   --touch: 36px;            /* minimum control size with a mouse */
 }

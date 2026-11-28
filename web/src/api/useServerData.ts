@@ -1,9 +1,7 @@
-// Refuges and incidents from the SAOL API, kept up to date.
-//
-// The hook loads both lists, then listens to the server's event stream and
-// reloads whenever anything changes, so every open dashboard stays in sync.
+// A current situation snapshot from the SAOL API, refreshed by its event stream.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ScenarioFeature } from '../data/types';
 import * as api from './client';
 import type { Incident, IncidentFields, Refuge, RefugeFields } from './types';
 
@@ -12,6 +10,7 @@ export type ConnectionState = 'connecting' | 'online' | 'offline';
 export interface ServerData {
   refuges: Refuge[];
   incidents: Incident[];
+  floods: ScenarioFeature[];
   connection: ConnectionState;
   /** The last failed save or load, shown to the user. Cleared on the next success. */
   error: string | null;
@@ -25,18 +24,20 @@ export interface ServerData {
 }
 
 export function useServerData(): ServerData {
-  const [refuges, setRefuges] = useState<Refuge[]>([]);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof api.loadSnapshot>>>({ refuges: [], incidents: [], floods: [] });
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [error, setError] = useState<string | null>(null);
+  const latestRequest = useRef(0);
 
   const reload = useCallback(async () => {
+    const request = ++latestRequest.current;
     try {
-      const [r, i] = await Promise.all([api.listRefuges(), api.listIncidents()]);
-      setRefuges(r);
-      setIncidents(i);
+      const data = await api.loadSnapshot();
+      if (request !== latestRequest.current) return;
+      setSnapshot(data);
       setConnection('online');
     } catch (e) {
+      if (request !== latestRequest.current) return;
       setConnection('offline');
       setError(message(e));
     }
@@ -49,7 +50,10 @@ export function useServerData(): ServerData {
     events.addEventListener('hello', () => void reload());
     events.addEventListener('change', () => void reload());
     events.onerror = () => setConnection('offline');  // EventSource retries by itself
-    return () => events.close();
+    return () => {
+      latestRequest.current++;
+      events.close();
+    };
   }, [reload]);
 
   /** Runs a save; on success reloads, on failure records the error. */
@@ -66,8 +70,7 @@ export function useServerData(): ServerData {
   };
 
   return {
-    refuges,
-    incidents,
+    ...snapshot,
     connection,
     error,
     createRefuge: (fields) => save(() => api.createRefuge(fields)),

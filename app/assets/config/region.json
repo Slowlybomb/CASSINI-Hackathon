@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "regionId": "kherson",
+  "name": "Kherson",
+  "basemapStyleUrl": "https://tiles.openfreemap.org/styles/positron",
+  "basemapAttribution": "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors",
+  "satelliteStyleUrl": "https://saol-assets.invalid/assets/map_styles/satellite.json",
+  "satelliteAttribution": "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2023)",
+  "basemapDownloadEnabled": true,
+  "bounds": [
+    32.45,
+    46.56,
+    32.75,
+    46.73
+  ],
+  "minZoom": 12,
+  "maxZoom": 16
+}

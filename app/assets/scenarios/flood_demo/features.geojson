@@ -680,7 +680,8 @@
         "source": "UNOSAT FL20230606UKR, ICEYE_20230607_FloodExtent_KhersonskaOblast_UKR; ICEYE SAR acquisitions 12:18, 12:48 and 13:01 UTC; not field validated; clipped and simplified (~8 m) by SAOL team",
         "observedAt": "2023-06-07T13:01:00Z",
         "simulated": false,
-        "license": "CC BY-SA"
+        "license": "CC BY-SA",
+        "attribution": "Flood extent: UNOSAT / ICEYE, CC BY-SA"
       },
       "geometry": {
         "type": "MultiPolygon",

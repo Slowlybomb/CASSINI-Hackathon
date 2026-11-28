@@ -6,7 +6,7 @@
 // parser needs to learn (see server/README.md).
 
 import type { Feature, FeatureCollection } from 'geojson';
-import type { Incident, IncidentType, Refuge } from './types.ts';
+import type { FloodArea, Incident, IncidentType, Refuge } from './types.ts';
 
 const SOURCE = 'SAOL authority dashboard';
 
@@ -62,6 +62,27 @@ export function incidentFeature(incident: Incident): Feature {
       createdAt: incident.createdAt,
       updatedAt: incident.updatedAt,
       revision: incident.revision,
+    },
+  };
+}
+
+/** A flood area. The phone app draws `kind: "flood"` as a blue area. */
+export function floodAreaFeature(flood: FloodArea): Feature {
+  return {
+    type: 'Feature',
+    id: flood.id,
+    geometry: flood.geometry,
+    properties: {
+      id: flood.id,
+      kind: 'flood',
+      label: flood.name,
+      source: flood.source,
+      observedAt: flood.observedAt,
+      simulated: false,
+      ...(flood.attribution ? { attribution: flood.attribution } : {}),
+      createdAt: flood.createdAt,
+      updatedAt: flood.updatedAt,
+      revision: flood.revision,
     },
   };
 }

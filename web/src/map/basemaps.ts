@@ -13,7 +13,7 @@ export interface Basemap {
   attribution: string;
 }
 
-/** The basemaps the scenario configures. Map comes first and is the default. */
+/** The basemaps the scenario configures, in control order. */
 export function basemapsFor(manifest: ScenarioManifest): Basemap[] {
   const basemaps: Basemap[] = [];
   if (manifest.basemapStyleUrl) {
@@ -41,6 +41,16 @@ export const BLANK_STYLE: StyleSpecification = {
   sources: {},
   layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#1a1a1a' } }],
 };
+
+/** Keep the current style visible if a remote style cannot be downloaded. */
+export async function resolveBasemap(basemap: Basemap): Promise<Basemap> {
+  if (typeof basemap.style !== 'string') return basemap;
+  const response = await fetch(basemap.style, { signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw new Error(`Basemap answered ${response.status}`);
+  const style = await response.json() as StyleSpecification;
+  if (style?.version !== 8 || !style.sources || !Array.isArray(style.layers)) throw new Error('Invalid basemap style');
+  return { ...basemap, style };
+}
 
 function resolveStyle(url: string): string | StyleSpecification {
   return BUNDLED_STYLES[url] ?? url;

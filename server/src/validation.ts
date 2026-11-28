@@ -1,6 +1,8 @@
 // Checks request bodies before they reach the database.
 
 import {
+  type FloodAreaInput,
+  type FloodGeometry,
   INCIDENT_STATUSES,
   INCIDENT_TYPES,
   REFUGE_STATUSES,
@@ -63,6 +65,35 @@ export function incidentPatch(body: unknown): Partial<IncidentInput> {
   if (b.description !== undefined) patch.description = text(b.description, 'description', MAX_TEXT, true);
   if (b.geometry !== undefined) patch.geometry = geometry(b.geometry);
   if (b.reportedAt !== undefined) patch.reportedAt = timestamp(b.reportedAt, 'reportedAt');
+  return nonEmpty(patch);
+}
+
+/** Where a flood outline came from when the request doesn't say. */
+export const DEFAULT_FLOOD_SOURCE = 'SAOL authority dashboard';
+
+/** A full flood area for POST. */
+export function floodAreaInput(body: unknown): FloodAreaInput {
+  const b = object(body);
+  return {
+    name: text(b.name, 'name', 160),
+    geometry: floodGeometry(b.geometry),
+    source: b.source === undefined ? DEFAULT_FLOOD_SOURCE : text(b.source, 'source', MAX_TEXT),
+    attribution: b.attribution === undefined || b.attribution === null ? null : text(b.attribution, 'attribution', 300),
+    ...(b.observedAt === undefined ? {} : { observedAt: timestamp(b.observedAt, 'observedAt') }),
+  };
+}
+
+/** Changed flood area fields for PATCH. */
+export function floodAreaPatch(body: unknown): Partial<FloodAreaInput> {
+  const b = object(body);
+  const patch: Partial<FloodAreaInput> = {};
+  if (b.name !== undefined) patch.name = text(b.name, 'name', 160);
+  if (b.geometry !== undefined) patch.geometry = floodGeometry(b.geometry);
+  if (b.source !== undefined) patch.source = text(b.source, 'source', MAX_TEXT);
+  if (b.attribution !== undefined) {
+    patch.attribution = b.attribution === null ? null : text(b.attribution, 'attribution', 300);
+  }
+  if (b.observedAt !== undefined) patch.observedAt = timestamp(b.observedAt, 'observedAt');
   return nonEmpty(patch);
 }
 
@@ -135,6 +166,31 @@ function geometry(value: unknown): IncidentGeometry {
     default:
       throw new InvalidInput('geometry must be a Point, LineString or Polygon');
   }
+}
+
+/** A polygon: an outer ring and optional holes, each closed with 4+ positions. */
+function polygonRings(value: unknown): Position[][] {
+  if (!Array.isArray(value) || value.length === 0) throw new InvalidInput('An area needs an outer ring');
+  return value.map((ringValue) => {
+    if (!Array.isArray(ringValue)) throw new InvalidInput('An area ring must be a list of positions');
+    const ring = ringValue.map((p) => position(p, 'geometry.coordinates'));
+    if (ring.length < 4) throw new InvalidInput('An area needs at least 3 corners');
+    const [first, last] = [ring[0], ring[ring.length - 1]];
+    if (first[0] !== last[0] || first[1] !== last[1]) throw new InvalidInput('An area ring must be closed');
+    return ring;
+  });
+}
+
+function floodGeometry(value: unknown): FloodGeometry {
+  const g = object(value);
+  if (g.type === 'Polygon') return { type: 'Polygon', coordinates: polygonRings(g.coordinates) };
+  if (g.type === 'MultiPolygon') {
+    if (!Array.isArray(g.coordinates) || g.coordinates.length === 0) {
+      throw new InvalidInput('A MultiPolygon needs at least one area');
+    }
+    return { type: 'MultiPolygon', coordinates: g.coordinates.map(polygonRings) };
+  }
+  throw new InvalidInput('A flood area must be a Polygon or MultiPolygon');
 }
 
 function timestamp(value: unknown, field: string): string {

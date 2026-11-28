@@ -1,7 +1,8 @@
 // Calls to the SAOL API. The API answers with GeoJSON features in the shared format;
-// these functions turn them into the dashboard's Refuge and Incident records.
+// these functions turn them into the dashboard's records.
 
 import type { Feature, FeatureCollection } from 'geojson';
+import { parseFeatureCollection } from '../data/scenario';
 import type { Incident, IncidentFields, IncidentGeometry, Position, Refuge, RefugeFields } from './types';
 
 /** Base path of the API. The dev server forwards it to server/ (see vite.config.ts). */
@@ -15,14 +16,23 @@ export class ApiError extends Error {
   }
 }
 
+/** Read all current records at one server revision, including flood outlines. */
+export async function loadSnapshot() {
+  const body = await request<{
+    refuges: FeatureCollection;
+    incidents: FeatureCollection;
+    floods?: FeatureCollection;
+  }>('GET', '/updates');
+  return {
+    refuges: body.refuges.features.map(refugeFrom),
+    incidents: body.incidents.features.map(incidentFrom),
+    floods: body.floods ? [...parseFeatureCollection(JSON.stringify(body.floods)).values()] : [],
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Refuges
 // ---------------------------------------------------------------------------
-
-export async function listRefuges(): Promise<Refuge[]> {
-  const body = await request<FeatureCollection>('GET', '/refuges');
-  return body.features.map(refugeFrom);
-}
 
 export async function createRefuge(fields: RefugeFields): Promise<Refuge> {
   return refugeFrom(await request<Feature>('POST', '/refuges', fields));
@@ -39,11 +49,6 @@ export async function deleteRefuge(id: string): Promise<void> {
 // ---------------------------------------------------------------------------
 // Incidents
 // ---------------------------------------------------------------------------
-
-export async function listIncidents(): Promise<Incident[]> {
-  const body = await request<FeatureCollection>('GET', '/incidents');
-  return body.features.map(incidentFrom);
-}
 
 export async function createIncident(fields: IncidentFields): Promise<Incident> {
   return incidentFrom(await request<Feature>('POST', '/incidents', fields));
