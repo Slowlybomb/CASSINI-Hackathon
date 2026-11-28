@@ -1,0 +1,17 @@
+# Working in the SAOL repository
+
+This guidance applies across the repository.
+
+## Repository structure
+
+- [README.md](README.md) describes the SAOL system, its architecture, and the current implementation status.
+- [app/](app/) is the Flutter workspace. Keep Dart code in `app/lib/`, runtime assets in `app/assets/`, tests in `app/test/`, and iOS runner configuration in `app/ios/`. Register runtime assets in `app/pubspec.yaml` and commit `app/pubspec.lock`.
+- [app/PLAN.md](app/PLAN.md) contains the current mobile app plan, work assignments, data handoff, and acceptance checks.
+
+## Development rules
+
+- Keep changes within the component they affect. Update the relevant documentation when a change affects a shared data format, a system interface, or a documented capability.
+- Preserve offline access to the mobile app's local maps and route information. Verify changes to map preparation, launch, or saved route state on a physical iPhone in airplane mode with Wi-Fi off.
+- Track the source and observation time of hazard data. Label simulated inputs and routes clearly. Use `satellite-delivered` only when Kinéis delivery has been verified. Treat routes as decision support and defer to official emergency instructions.
+- Respect data and map licenses and display the required attribution. Keep private tokens and signing credentials out of the repository.
+- Run `flutter analyze` and `flutter test` from `app/` for Flutter code changes.
