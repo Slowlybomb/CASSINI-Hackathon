@@ -1,0 +1,76 @@
+{
+  "task": "risk_flood",
+  "method": "physics-based index: mean of within-map ranks of the factors",
+  "factors": [
+    "low height above nearest water",
+    "low ground within 1 km",
+    "low ground within 3 km",
+    "flat land",
+    "low elevation in the area"
+  ],
+  "validation_on_real_events": {
+    "Kakhovka 2023": {
+      "auc": 0.925,
+      "share_of_real_area_in_top20pct_risk": 0.431,
+      "real_area_fraction": 0.426
+    },
+    "EMSR680_Kranj": {
+      "auc": 0.844,
+      "share_of_real_area_in_top20pct_risk": 0.72,
+      "real_area_fraction": 0.002
+    },
+    "EMSR680_Murska": {
+      "auc": 0.546,
+      "share_of_real_area_in_top20pct_risk": 0.163,
+      "real_area_fraction": 0.004
+    },
+    "EMSR680_Zalec": {
+      "auc": 0.689,
+      "share_of_real_area_in_top20pct_risk": 0.139,
+      "real_area_fraction": 0.0
+    },
+    "EMSR768_Karlovac": {
+      "auc": 0.981,
+      "share_of_real_area_in_top20pct_risk": 0.992,
+      "real_area_fraction": 0.005
+    },
+    "EMSR768_Petrinja": {
+      "auc": 0.909,
+      "share_of_real_area_in_top20pct_risk": 0.904,
+      "real_area_fraction": 0.017
+    },
+    "EMSR868_Feres": {
+      "auc": 0.926,
+      "share_of_real_area_in_top20pct_risk": 0.829,
+      "real_area_fraction": 0.112
+    },
+    "EMSR868_Orestiada": {
+      "auc": 0.92,
+      "share_of_real_area_in_top20pct_risk": 0.909,
+      "real_area_fraction": 0.049
+    },
+    "Derna 2023": {
+      "auc": 0.77,
+      "share_of_real_area_in_top20pct_risk": 0.286,
+      "real_area_fraction": 0.024
+    },
+    "Emilia-Romagna Bagnacavallo": {
+      "auc": 0.849,
+      "share_of_real_area_in_top20pct_risk": 0.74,
+      "real_area_fraction": 0.047
+    },
+    "Emilia-Romagna Lamone-Faenza": {
+      "auc": 0.646,
+      "share_of_real_area_in_top20pct_risk": 0.262,
+      "real_area_fraction": 0.006
+    }
+  },
+  "summary": {
+    "mean_auc": 0.819,
+    "mean_share_in_top20pct": 0.58,
+    "events": 11
+  },
+  "how_to_read": "AUC 0.5 = random, 1.0 = perfect ranking; share_in_top20pct = how much of what really burnt/flooded falls in the 20% of the map rated riskiest (random = 0.20)",
+  "labels": "Copernicus EMS / UNOSAT maps of what actually burnt / flooded",
+  "note": "Relative risk within the mapped area, from conditions BEFORE the event. Sensor/weather triggers scale it at run time."
+}

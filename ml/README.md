@@ -34,6 +34,32 @@ python ml/flood_ensemble.py before_6band.tif after_6band.tif myarea   # best flo
 - Outputs keep the input's georeference. The GeoJSON is in WGS84 and is ready for the map, the dashboard, or road closures in routing.
 - Each model is an `.onnx` file plus a `.json` model card that lists its classes, input format, normalisation, and test scores. PyTorch `.pt` versions are kept outside the repository because of their size.
 
+## Risk prediction: where a fire or flood is most likely (`risk_models.py`)
+
+These maps rate each 30 m pixel by how likely it is to burn or flood, using conditions *before* anything happens. Live sensor readings then raise or lower the overall alert level.
+
+| Map | Risk factors (Copernicus Sentinel-2 + Copernicus DEM) | Live trigger from sensors | Validation on real events | Result |
+| --- | --- | --- | --- | --- |
+| **Flood risk** | low height above the nearest water, low ground within 1 km and 3 km, flat land, low elevation | rain (mm/24 h), soil saturation, water rising at the station | 11 real floods (UNOSAT and Copernicus EMS maps) | mean AUC **0.82**; the riskiest 20% of the map holds **58%** of what flooded (random: 20%) |
+| **Wildfire risk** | dry vegetation (low NDMI moisture index), dry surroundings, fuel amount (NDVI), slope, NBR | temperature, humidity, wind → Fosberg Fire Weather Index | 4 real fires (Copernicus EMS) | mean AUC **0.62**; the riskiest 20% holds **27%** of what burnt. A weak signal, because where a fire spreads also depends on ignition and wind |
+
+AUC runs from 0.5 (no better than random) to 1.0 (perfect ranking).
+
+```bash
+python ml/risk_models.py flood s2_6band_before.tif dem.tif myarea --rain 120 --soil 0.9 [--water_rising]
+python ml/risk_models.py fire  s2_6band_before.tif dem.tif myarea --temp 35 --humidity 15 --wind 30
+#   -> myarea_risk.tif (0-1) + myarea_risk.png (map with moderate / high / very high classes and the live trigger level)
+python ml/risk_models.py validate      # re-score on all events
+python ml/risk_models.py demo          # example maps with the real outline, see examples/
+```
+
+The index is a transparent average of ranked risk factors. A trained gradient-boosting model was tried first. It scored better on its training events but worse on unseen ones (fire AUC 0.62 against 0.70, flood 0.70 against 0.85), so the simpler index is used. The risk is relative within the mapped area. It is decision support, not a forecast; official warnings such as EFAS and EFFIS take precedence.
+
+Examples, outlined with what really happened:
+- `examples/flood_risk_emilia_romagna.png`
+- `examples/fire_risk_villablino.png`
+- `examples/flood_detection_emilia_romagna.png`
+
 ## Data pipeline (`pipeline/`)
 
 All satellite data comes from the Copernicus Data Space Ecosystem through openEO, which needs a free account and a browser login on first use. The scripts write to `./training_data` and `./datasets` in the folder you run them from.
@@ -52,6 +78,7 @@ All satellite data comes from the Copernicus Data Space Ecosystem through openEO
 | `12` | Synthetic destroyed bridges. |
 | `13` | Sentinel-1 statistical change test, with no training needed. On Kakhovka: F1 0.64 and precision 0.89 against UNOSAT. |
 | `14` | More flood events for `train_water_v2.py`. |
+| `15` | Copernicus DEM for each event area, used by the risk maps. |
 
 To retrain:
 
