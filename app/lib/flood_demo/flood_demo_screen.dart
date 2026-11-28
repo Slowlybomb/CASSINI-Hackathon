@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'flood_demo_map.dart';
 import 'flood_scenario.dart';
+import 'flood_stage_store.dart';
 
 class FloodDemoScreen extends StatefulWidget {
   const FloodDemoScreen({super.key});
@@ -12,20 +11,15 @@ class FloodDemoScreen extends StatefulWidget {
 }
 
 class _FloodDemoScreenState extends State<FloodDemoScreen> {
-  final _preferences = SharedPreferencesAsync();
+  final _store = FloodStageStore();
   late final Future<FloodScenario> _scenario = _loadScenario();
   FloodStage _stage = FloodStage.initial;
   bool _saving = false;
 
-  String _stageKey(FloodScenario scenario) => 'flood-stage:${scenario.id}';
-
   Future<FloodScenario> _loadScenario() async {
     final scenario = await FloodScenario.load();
     try {
-      if (await _preferences.getString(_stageKey(scenario)) ==
-          FloodStage.closure.name) {
-        _stage = FloodStage.closure;
-      }
+      _stage = await _store.load(scenario.id);
     } catch (error) {
       debugPrint('Could not restore flood stage: $error');
     }
@@ -39,14 +33,14 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
         : FloodStage.initial;
     setState(() => _saving = true);
     try {
-      await _preferences.setString(_stageKey(scenario), next.name);
+      await _store.save(scenario.id, next);
       if (mounted) setState(() => _stage = next);
     } catch (error) {
       debugPrint('Could not save flood stage: $error');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not save the demo update. Try again.'),
+            content: Text('Could not save the update. Try again.'),
           ),
         );
       }
@@ -62,7 +56,7 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
       TimeOfDay.fromDateTime(date),
       alwaysUse24HourFormat: true,
     );
-    return '$day at $time UTC';
+    return '$day, $time UTC';
   }
 
   void _showDetails(List<ScenarioFeature> features) {
@@ -115,13 +109,17 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
             child: snapshot.hasError
                 ? const Text('Could not open the bundled flood scenario.')
                 : const CircularProgressIndicator(
-                    semanticsLabel: 'Opening flood demo',
+                    semanticsLabel: 'Opening map',
                   ),
           );
         }
         final stage = scenario.stage(_stage);
         final replayed = _stage == FloodStage.closure;
-        final textTheme = Theme.of(context).textTheme;
+        final theme = Theme.of(context);
+        final textTheme = theme.textTheme;
+        final muted = textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        );
         final compactCopy = MediaQuery.textScalerOf(context).scale(16) > 25;
         return FloodDemoMap(
           scenario: scenario,
@@ -134,8 +132,8 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
               children: [
                 Text(scenario.title, style: textTheme.titleMedium),
                 Text(
-                  'Updated ${_timeLabel(stage.updatedAt)}',
-                  style: textTheme.bodySmall,
+                  'Simulated · ${_timeLabel(stage.updatedAt)}',
+                  style: muted,
                 ),
               ],
             ),
@@ -145,57 +143,62 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
             children: [
               Semantics(
                 liveRegion: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Demo refuge',
-                            style: textTheme.titleMedium,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Route and hazard details',
-                          onPressed: () => _showDetails([
-                            stage.route,
-                            ...stage.features.where(
-                              (feature) =>
-                                  feature.kind != 'context' &&
-                                  feature.kind != 'route',
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Route to refuge', style: muted),
+                          Text(
+                            compactCopy
+                                ? (replayed ? 'Detour' : 'Bridge route')
+                                : stage.route.label,
+                            style: textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
                             ),
-                          ]),
-                          icon: const Icon(Icons.info_outline),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      compactCopy
-                          ? (replayed ? 'Refuge detour' : 'Bridge route')
-                          : stage.route.label,
-                    ),
-                    if (replayed && !compactCopy)
-                      Text(
-                        'Avoids the simulated bridge closure.',
-                        style: textTheme.bodySmall,
+                          ),
+                          if (replayed && !compactCopy)
+                            Text(
+                              'Detour avoids the simulated bridge closure.',
+                              style: muted,
+                            ),
+                        ],
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Route and hazard details',
+                      onPressed: () => _showDetails([
+                        stage.route,
+                        ...stage.features.where(
+                          (feature) =>
+                              feature.kind != 'context' &&
+                              feature.kind != 'route',
+                        ),
+                      ]),
+                      icon: const Icon(Icons.info_outline),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                onPressed: _saving ? null : () => _changeStage(scenario),
-                icon: Icon(replayed ? Icons.restart_alt : Icons.play_arrow),
-                label: Text(replayed ? 'Reset demo' : 'Replay flood update'),
-              ),
               const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                    backgroundColor: const Color(0xFFF2F2F2),
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: _saving ? null : () => _changeStage(scenario),
+                  icon: Icon(replayed ? Icons.restart_alt : Icons.play_arrow),
+                  label: Text(replayed ? 'Reset' : 'Replay flood update'),
+                ),
+              ),
+              const SizedBox(height: 4),
               Text(
                 'Follow official emergency instructions.',
-                style: textTheme.bodySmall,
+                style: muted?.copyWith(fontSize: 11),
               ),
             ],
           ),

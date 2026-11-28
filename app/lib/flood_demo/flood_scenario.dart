@@ -9,8 +9,11 @@ class FloodScenario {
     required this.id,
     required this.title,
     required this.basemapStyleUrl,
+    required this.basemapAttribution,
     required this.basemapDownloadEnabled,
     required this.satelliteStyleUrl,
+    required this.satelliteAttribution,
+    required this.dataAttribution,
     required this.bounds,
     required this.minZoom,
     required this.maxZoom,
@@ -21,8 +24,19 @@ class FloodScenario {
   final String id;
   final String title;
   final String? basemapStyleUrl;
+
+  /// Credit required by the road basemap provider.
+  final String? basemapAttribution;
+
+  /// Whether the app may download the configured basemaps for offline use.
   final bool basemapDownloadEnabled;
   final String? satelliteStyleUrl;
+
+  /// Credit required by the satellite imagery provider.
+  final String? satelliteAttribution;
+
+  /// Credit for bundled hazard data, shown on the map in every basemap mode.
+  final String? dataAttribution;
   final List<double> bounds;
   final double minZoom;
   final double maxZoom;
@@ -100,6 +114,20 @@ class FloodScenario {
     if (style != null && _httpsStyle(style) == null) {
       throw const FormatException('Expected an HTTPS basemap style URL');
     }
+    final attribution = _optionalText(manifest['dataAttribution']);
+    final basemapAttribution = _optionalText(manifest['basemapAttribution']);
+    if (style != null && basemapAttribution == null) {
+      throw const FormatException('A basemap style needs basemapAttribution');
+    }
+    final satelliteStyle = _httpsStyle(manifest['satelliteStyleUrl']);
+    final satelliteAttribution = _optionalText(
+      manifest['satelliteAttribution'],
+    );
+    if (satelliteStyle != null && satelliteAttribution == null) {
+      throw const FormatException(
+        'A satellite style needs satelliteAttribution',
+      );
+    }
     final initial = parseStage(FloodStage.initial);
     final closure = parseStage(FloodStage.closure);
     if (closure.route == initial.route ||
@@ -115,9 +143,12 @@ class FloodScenario {
       id: _string(manifest['id']),
       title: _string(manifest['title']),
       basemapStyleUrl: style as String?,
+      basemapAttribution: basemapAttribution,
       basemapDownloadEnabled:
           style != null && manifest['basemapDownloadEnabled'] == true,
-      satelliteStyleUrl: _httpsStyle(manifest['satelliteStyleUrl']),
+      satelliteStyleUrl: satelliteStyle,
+      satelliteAttribution: satelliteAttribution,
+      dataAttribution: attribution,
       bounds: List.unmodifiable(bounds),
       minZoom: minZoom,
       maxZoom: maxZoom,
@@ -251,6 +282,8 @@ List<dynamic> _list(Object? value) {
   if (value is List<dynamic>) return value;
   throw const FormatException('Expected a JSON array');
 }
+
+String? _optionalText(Object? value) => value == null ? null : _string(value);
 
 String _string(Object? value) {
   if (value is String && value.trim().isNotEmpty) return value;

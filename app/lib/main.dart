@@ -12,18 +12,29 @@ class SaolApp extends StatelessWidget {
     title: 'SAOL',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF086C63))
-          .copyWith(
-            primary: const Color(0xFF086C63),
-            surface: const Color(0xFFF7F6F0),
-            onSurface: const Color(0xFF182923),
+      brightness: Brightness.dark,
+      colorScheme:
+          ColorScheme.fromSeed(
+            seedColor: Colors.black,
+            brightness: Brightness.dark,
+            dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+          ).copyWith(
+            primary: const Color(0xFFF2F2F2),
+            onPrimary: const Color(0xFF000000),
+            secondaryContainer: const Color(0xFF3A3A3A),
+            onSecondaryContainer: const Color(0xFFFFFFFF),
+            surface: const Color(0xEB0E0E0E),
+            onSurface: const Color(0xFFF2F2F2),
+            onSurfaceVariant: const Color(0xFFA8A8A8),
+            outline: const Color(0xFF5A5A5A),
+            outlineVariant: const Color(0xFF333333),
           ),
-      scaffoldBackgroundColor: const Color(0xFFF7F6F0),
+      scaffoldBackgroundColor: const Color(0xFF0A0A0A),
       textTheme: const TextTheme(
-        headlineSmall: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-        titleMedium: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-        bodyMedium: TextStyle(fontSize: 16),
-        bodySmall: TextStyle(fontSize: 13),
+        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        bodyMedium: TextStyle(fontSize: 15),
+        bodySmall: TextStyle(fontSize: 12),
+        labelSmall: TextStyle(fontSize: 10, letterSpacing: 0),
       ),
     ),
     home: const FloodDemoScreen(),

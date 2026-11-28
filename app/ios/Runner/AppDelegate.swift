@@ -1,4 +1,5 @@
 import Flutter
+import MapLibre
 import UIKit
 
 @main
@@ -7,10 +8,20 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    configureMapNetwork()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+  }
+
+  /// Routes all MapLibre requests through MapNetworkProtocol. MapLibre copies
+  /// this configuration, so it must be set before any map view or offline
+  /// manager is created.
+  private func configureMapNetwork() {
+    let configuration = URLSessionConfiguration.default
+    configuration.protocolClasses = [MapNetworkProtocol.self]
+    MLNNetworkConfiguration.sharedManager.sessionConfiguration = configuration
   }
 }
