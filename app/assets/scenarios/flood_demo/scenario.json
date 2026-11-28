@@ -1,0 +1,21 @@
+{
+  "id": "synthetic-river-crossing",
+  "schemaVersion": 1,
+  "title": "River crossing",
+  "basemapStyleUrl": null,
+  "bounds": [-8.502, 51.890, -8.470, 51.907],
+  "minZoom": 12,
+  "maxZoom": 17,
+  "stages": {
+    "initial": {
+      "visibleFeatureIds": ["start", "refuge", "river", "bridge-route", "detour"],
+      "activeRouteId": "bridge-route",
+      "updatedAt": "2026-11-28T10:20:00Z"
+    },
+    "closure": {
+      "visibleFeatureIds": ["start", "refuge", "river", "bridge-route", "detour", "flood", "bridge-closure"],
+      "activeRouteId": "detour",
+      "updatedAt": "2026-11-28T10:42:00Z"
+    }
+  }
+}

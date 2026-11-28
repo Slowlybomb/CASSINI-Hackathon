@@ -1,0 +1,47 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "start",
+      "properties": {"kind": "start", "label": "Demo starting point", "source": "Simulated scenario"},
+      "geometry": {"type": "Point", "coordinates": [-8.495, 51.902]}
+    },
+    {
+      "type": "Feature",
+      "id": "refuge",
+      "properties": {"kind": "refuge", "label": "Riverside demo refuge", "source": "Simulated scenario"},
+      "geometry": {"type": "Point", "coordinates": [-8.477, 51.894]}
+    },
+    {
+      "type": "Feature",
+      "id": "river",
+      "properties": {"kind": "context", "label": "Demo river", "source": "Simulated scenario"},
+      "geometry": {"type": "LineString", "coordinates": [[-8.502, 51.897], [-8.492, 51.899], [-8.484, 51.898], [-8.478, 51.901], [-8.470, 51.901]]}
+    },
+    {
+      "type": "Feature",
+      "id": "bridge-route",
+      "properties": {"kind": "route", "label": "Bridge route", "source": "Prepared demo route"},
+      "geometry": {"type": "LineString", "coordinates": [[-8.495, 51.902], [-8.488, 51.901], [-8.487, 51.8985], [-8.484, 51.896], [-8.477, 51.894]]}
+    },
+    {
+      "type": "Feature",
+      "id": "detour",
+      "properties": {"kind": "route", "label": "Refuge detour", "source": "Prepared demo route"},
+      "geometry": {"type": "LineString", "coordinates": [[-8.495, 51.902], [-8.483, 51.903], [-8.475, 51.904], [-8.474, 51.899], [-8.475, 51.895], [-8.477, 51.894]]}
+    },
+    {
+      "type": "Feature",
+      "id": "flood",
+      "properties": {"kind": "flood", "label": "Simulated flood area", "source": "Simulated scenario", "observedAt": "2026-11-28T10:35:00Z"},
+      "geometry": {"type": "Polygon", "coordinates": [[[-8.493, 51.8995], [-8.489, 51.9002], [-8.484, 51.8993], [-8.483, 51.8978], [-8.486, 51.8969], [-8.492, 51.8976], [-8.493, 51.8995]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "bridge-closure",
+      "properties": {"kind": "closure", "label": "Simulated closure", "source": "Simulated scenario", "observedAt": "2026-11-28T10:39:00Z"},
+      "geometry": {"type": "Point", "coordinates": [-8.487, 51.8985]}
+    }
+  ]
+}
