@@ -1,5 +1,7 @@
 # SAOL machine learning: hazard detection from Earth observation
 
+Read the [plain-language model guide](HOW_IT_WORKS.md) for how each model works and where its output is applicable.
+
 This folder holds SAOL's models for mapping burned land and floodwater from satellite images. The apps display the output as estimates for review. Every model was trained on real satellite data with official labels, plus synthetic variants, and was **tested only on a real disaster it never saw during training**.
 
 ## Models and scores on unseen real disasters
