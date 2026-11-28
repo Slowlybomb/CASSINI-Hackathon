@@ -76,24 +76,28 @@ def burn(gdf, tr, crs, shape):
 def fire_events():
     ev = []
     for code, area, split in [("EMSR675", "Salakos", "train"), ("EMSR686", "Aristino", "train"), ("EMSR837", "Odollo", "val"), ("EMSR837", "Villablino", "test")]:
-        d = glob.glob(f"{TD}/events/fire_{code}*/{area}")[0]
+        g = glob.glob(f"{TD}/events/fire_{code}*/{area}")
+        if not g or not os.path.exists(f"{g[0]}/dem.tif"): continue
+        d = g[0]
         lab = gpd.read_file(f"{d}/labels.gpkg", layer="observedEventA"); lab = lab[lab["notation"].astype(str).str.contains("Burnt")]
         ev.append((f"{code} {area}", split, f"{d}/sentinel2/s2_before_6band_uint16.tif", f"{d}/dem.tif", lab))
     return ev
 
 def flood_events():
     ev = []; K = f"{TD}/kakhovka"
-    ev.append(("Kakhovka 2023", "train", glob.glob(f"{K}/sentinel2/s2_before_*6band*.tif")[0], f"{K}/dem/copernicus_dem_30m.tif",
+    if os.path.exists(f"{K}/labels/unosat_labels.gpkg") and glob.glob(f"{K}/sentinel2/s2_before_*6band*.tif"): ev.append(("Kakhovka 2023", "train", glob.glob(f"{K}/sentinel2/s2_before_*6band*.tif")[0], f"{K}/dem/copernicus_dem_30m.tif",
                gpd.read_file(f"{K}/labels/unosat_labels.gpkg", layer="flood_cumulative_6to9jun")))
     for f in sorted(glob.glob(f"{TD}/floods_v2/*/labels.gpkg")):
         d = os.path.dirname(f); name = os.path.basename(d)
         if not os.path.exists(f"{d}/dem.tif"): continue
         ev.append((name, "val" if "EMSR768" in name else "train", f"{d}/s2_before_6band.tif", f"{d}/dem.tif", gpd.read_file(f, layer="flood")))
-    d = glob.glob(f"{TD}/events/flood_EMSR696*/Derna")[0]
-    l = gpd.read_file(f"{d}/labels.gpkg", layer="observedEventA"); ev.append(("Derna 2023", "train", f"{d}/sentinel2/s2_before_6band_uint16.tif", f"{d}/dem.tif", l[l["notation"].astype(str).str.contains("Flood")]))
+    for d in glob.glob(f"{TD}/events/flood_EMSR696*/Derna")[:1]:
+        if not os.path.exists(f"{d}/dem.tif"): continue
+        l = gpd.read_file(f"{d}/labels.gpkg", layer="observedEventA"); ev.append(("Derna 2023", "train", f"{d}/sentinel2/s2_before_6band_uint16.tif", f"{d}/dem.tif", l[l["notation"].astype(str).str.contains("Flood")]))
     for area in ["Bagnacavallo", "Lamone-Faenza"]:
-        d = glob.glob(f"{TD}/events/flood_EMSR659*/{area}")[0]
-        l = gpd.read_file(f"{d}/labels.gpkg", layer="observedEventA")
+        g = glob.glob(f"{TD}/events/flood_EMSR659*/{area}")
+        if not g or not os.path.exists(f"{g[0]}/dem.tif"): continue
+        d = g[0]; l = gpd.read_file(f"{d}/labels.gpkg", layer="observedEventA")
         ev.append((f"Emilia-Romagna {area}", "test", f"{d}/sentinel2/s2_before_6band_uint16.tif", f"{d}/dem.tif", l[l["notation"].astype(str).str.contains("Flooded")]))
     return ev
 
