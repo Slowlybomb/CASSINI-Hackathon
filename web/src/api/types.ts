@@ -20,8 +20,11 @@ export type IncidentType = (typeof INCIDENT_TYPES)[number];
 export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-/** `proposed`: suggested automatically and waiting for review. Phones never see proposals. */
-export type IncidentStatus = 'active' | 'resolved' | 'proposed';
+/**
+ * `proposed`: suggested automatically and waiting for review. `dismissed`: a suggestion
+ * an authority rejected. Phones see neither; each server start puts suggestions up for review again.
+ */
+export type IncidentStatus = 'active' | 'resolved' | 'proposed' | 'dismissed';
 /** Statuses an authority can set; a proposal is confirmed by making it active. */
 export const INCIDENT_STATUSES = ['active', 'resolved'] as const;
 

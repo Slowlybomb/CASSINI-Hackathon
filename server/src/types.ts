@@ -18,12 +18,15 @@ export type Severity = (typeof SEVERITIES)[number];
 
 /**
  * `proposed`: suggested automatically (e.g. a bridge the flood reached) and waiting
- * for an authority to confirm it. Proposals are left out of what phones receive.
+ * for an authority to confirm it. `dismissed`: a suggestion an authority rejected.
+ * Phones receive neither. Every server start puts suggestions back to `proposed`.
  */
-export const INCIDENT_STATUSES = ['active', 'resolved', 'proposed'] as const;
+export const INCIDENT_STATUSES = ['active', 'resolved', 'proposed', 'dismissed'] as const;
 export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
-/** A reviewed incident can be active or resolved, but never go back to proposed. */
-export const REVIEWED_STATUSES = ['active', 'resolved'] as const;
+/** A reviewed incident can be active, resolved or dismissed, but never go back to proposed. */
+export const REVIEWED_STATUSES = ['active', 'resolved', 'dismissed'] as const;
+/** Statuses phones never receive. */
+export const UNPUBLISHED_STATUSES: readonly IncidentStatus[] = ['proposed', 'dismissed'];
 
 export type Position = [number, number];  // [longitude, latitude]
 

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Estimate, EstimateInput, EstimateModel, FloodArea, FloodAreaInput, Incident, IncidentInput, Refuge, RefugeInput, IncidentStatus } from './types.ts';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const SCHEMA = `
   CREATE TABLE meta (
@@ -221,12 +221,12 @@ export class Store {
   // Incidents
   // -------------------------------------------------------------------------
 
-  /** Incidents by status. `published` (the default) is active and resolved: everything but proposals. */
+  /** Incidents by status. `published` (the default) is active and resolved: no proposed or dismissed suggestions. */
   listIncidents(status: IncidentStatus | 'published' | 'all' = 'published'): Incident[] {
     const rows = status === 'all'
       ? this.db.prepare('SELECT * FROM incidents WHERE deleted_at IS NULL ORDER BY reported_at DESC').all()
       : status === 'published'
-        ? this.db.prepare(`SELECT * FROM incidents WHERE deleted_at IS NULL AND status != 'proposed' ORDER BY reported_at DESC`).all()
+        ? this.db.prepare(`SELECT * FROM incidents WHERE deleted_at IS NULL AND status IN ('active', 'resolved') ORDER BY reported_at DESC`).all()
         : this.db.prepare('SELECT * FROM incidents WHERE deleted_at IS NULL AND status = ? ORDER BY reported_at DESC').all(status);
     return (rows as unknown as IncidentRow[]).map(toIncident);
   }
@@ -240,11 +240,12 @@ export class Store {
     const id = randomUUID();
     this.write((revision, now) => {
       this.db.prepare(`
-        INSERT INTO incidents (id, type, severity, status, title, description, geometry, reported_at, created_at, updated_at, revision)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO incidents (id, type, severity, status, title, description, geometry, reported_at, created_at, updated_at, revision, suggested)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id, input.type, input.severity, input.status, input.title, input.description,
         JSON.stringify(input.geometry), input.reportedAt ?? now, now, now, revision,
+        input.status === 'proposed' ? 1 : 0,  // a suggestion, whatever review makes of it later
       );
     });
     return this.getIncident(id) as Incident;
@@ -265,6 +266,24 @@ export class Store {
       );
     });
     return this.getIncident(id);
+  }
+
+  /**
+   * Puts every suggestion (an incident created as `proposed`) back up for review,
+   * whether it was confirmed, resolved or dismissed since. Returns how many changed.
+   */
+  resetSuggestions(): number {
+    const pending = (this.db.prepare(
+      `SELECT COUNT(*) AS n FROM incidents WHERE suggested = 1 AND deleted_at IS NULL AND status != 'proposed'`,
+    ).get() as { n: number }).n;
+    if (pending === 0) return 0;
+    this.write((revision, now) => {
+      this.db.prepare(`
+        UPDATE incidents SET status = 'proposed', updated_at = ?, revision = ?
+        WHERE suggested = 1 AND deleted_at IS NULL AND status != 'proposed'
+      `).run(now, revision);
+    });
+    return pending;
   }
 
   deleteIncident(id: string): boolean {
@@ -373,7 +392,12 @@ export class Store {
     if (version === 0) this.db.exec(SCHEMA);
     // Version 1 databases keep their refuges and incidents and gain flood areas.
     if (version < 2) this.db.exec(FLOOD_AREAS);
-    this.db.exec(ESTIMATES);
+    if (version < 3) this.db.exec(ESTIMATES);
+    // Version 4 remembers which incidents began as automatic suggestions.
+    if (version < 4) {
+      this.db.exec('ALTER TABLE incidents ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0');
+      this.db.exec(`UPDATE incidents SET suggested = 1 WHERE status = 'proposed' OR description LIKE 'Automatic proposal%'`);
+    }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     this.db.exec('COMMIT');
   }

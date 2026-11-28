@@ -24,6 +24,8 @@ const dbPath = resolve(process.env.DB_PATH ?? `${here}/../data/saol.db`);
 
 mkdirSync(dirname(dbPath), { recursive: true });
 const store = new Store(dbPath);
+// Each run starts with every automatic suggestion (e.g. flooded bridges) up for review again.
+const resetSuggestions = store.resetSuggestions();
 const writeKey = process.env.SAOL_WRITE_KEY?.trim() || undefined;
 const alerts = alertServiceFromEnv(process.env);
 const server = createApi(store, {
@@ -36,6 +38,7 @@ let stopAdvertising = () => {};
 
 server.listen(port, host, () => {
   console.log(`SAOL API on port ${port} (database ${dbPath})`);
+  if (resetSuggestions > 0) console.log(`  Suggestions put back up for review: ${resetSuggestions}`);
   console.log(`  This Mac:      http://localhost:${port}/api/v1/health`);
   for (const address of lanAddresses()) {
     console.log(`  Phones on Wi-Fi: http://${address}:${port}/api/v1/health`);

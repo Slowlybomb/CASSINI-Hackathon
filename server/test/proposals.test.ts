@@ -67,7 +67,37 @@ describe('proposed incidents', () => {
     assert.match(body.error ?? '', /active, resolved/);
   });
 
+  it('can be dismissed, which hides them from phones', async () => {
+    const { body } = await call('POST', '/incidents', {
+      type: 'bridge_closed', severity: 'medium', status: 'proposed', title: 'Dismiss me',
+      geometry: { type: 'Point', coordinates: [32.6, 46.6] },
+    });
+    assert.equal((await call('PATCH', `/incidents/${body.id}`, { status: 'dismissed' })).status, 200);
+    assert.ok(!ids((await call('GET', '/updates?since=0')).body.incidents).includes(body.id ?? ''));
+    assert.ok(!ids((await call('GET', '/incidents')).body as { features: { id: string }[] }).includes(body.id ?? ''));
+  });
+
   it('reject an unknown status filter', async () => {
     assert.equal((await call('GET', '/incidents?status=maybe')).status, 400);
+  });
+});
+
+describe('resetting suggestions', () => {
+  it('puts confirmed and dismissed suggestions back up for review, and leaves other incidents alone', () => {
+    const store = new Store(':memory:');
+    const point = { type: 'Point' as const, coordinates: [32.6, 46.6] as [number, number] };
+    const base = { type: 'bridge_closed' as const, severity: 'medium' as const, description: '', geometry: point };
+    const confirmed = store.createIncident({ ...base, status: 'proposed', title: 'Confirmed' });
+    const dismissed = store.createIncident({ ...base, status: 'proposed', title: 'Dismissed' });
+    const pending = store.createIncident({ ...base, status: 'proposed', title: 'Still pending' });
+    const manual = store.createIncident({ ...base, status: 'active', title: 'Added by hand' });
+    store.updateIncident(confirmed.id, { status: 'active' });
+    store.updateIncident(dismissed.id, { status: 'dismissed' });
+
+    assert.equal(store.resetSuggestions(), 2);
+    const status = (id: string) => store.getIncident(id)?.status;
+    assert.deepEqual([status(confirmed.id), status(dismissed.id), status(pending.id), status(manual.id)],
+      ['proposed', 'proposed', 'proposed', 'active']);
+    assert.equal(store.resetSuggestions(), 0);
   });
 });

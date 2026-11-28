@@ -50,7 +50,7 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `GET /refuges/{id}` | One refuge |
 | `PATCH /refuges/{id}` | Change any of the fields above |
 | `DELETE /refuges/{id}` | 204 |
-| `GET /incidents?status=active` | Incidents: `active`, `resolved`, `proposed` or `all`. Without `status`: active and resolved, never proposals. |
+| `GET /incidents?status=active` | Incidents: `active`, `resolved`, `proposed`, `dismissed` or `all`. Without `status`: active and resolved only. |
 | `POST /incidents` | Create: `{ "type", "title", "geometry", "severity"?, "status"?, "description"?, "reportedAt"? }` |
 | `GET` / `PATCH` / `DELETE /incidents/{id}` | As for refuges |
 | `GET /floods` | All flood areas, as a FeatureCollection |
@@ -67,7 +67,8 @@ Allowed values:
 - Refuge `status`: `open` (default), `full`, `closed`.
 - Incident `type`: `road_closure`, `bridge_closed`, `flooded_road`, `people_trapped`, `evacuation_needed`, `other`.
 - `severity`: `low`, `medium` (default), `high`, `critical`.
-- Incident `status`: `active` (default), `resolved`, or `proposed` when created. A **proposal** is suggested automatically (e.g. by `floods/bridges.py`) and waits for an authority to confirm it (set `active` or `resolved`) or delete it. It can't be set back to `proposed`. `/updates` and `GET /incidents` leave proposals out, so phones never see them; the dashboard asks for them with `/updates?proposed=1`.
+- Incident `status`: `active` (default), `resolved`, or `proposed` when created. A **proposal** is a suggestion made automatically (e.g. by `floods/bridges.py`). An authority confirms it (`active` or `resolved`) or rejects it (`dismissed`); it can't be set back to `proposed` through the API. `/updates` and `GET /incidents` leave out `proposed` and `dismissed`, so phones never see them; the dashboard asks for them with `/updates?proposed=1`.
+- **Every server start puts all suggestions back to `proposed`**, whether they were confirmed, resolved or dismissed, so each run of a demo starts with them up for review. Incidents created any other way are left alone.
 - `geometry`: a GeoJSON `Point`, `LineString` (2 or more positions) or `Polygon` (one closed ring of 3 or more corners).
 - Flood area `geometry`: a `Polygon` (outer ring and optional holes) or a `MultiPolygon`. Request bodies may be up to 8 MB, for detailed outlines.
 

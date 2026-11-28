@@ -41,7 +41,9 @@ Times are in UTC.
 Incidents suggested automatically, such as bridges the flood reached (from [`floods/bridges.py`](../floods/README.md#bridges-the-flood-reached-bridgespy)), appear under **Incidents → To review**. They're not on the map and not sent to phones.
 
 - **Confirm** makes the incident active.
-- **Dismiss** deletes it.
+- **Dismiss** hides it.
+
+Every time the server starts, all suggestions go back to **To review**, including confirmed and dismissed ones, so each demo starts the same way.
 - Opening a proposal shows its reasoning. Saving it there confirms it.
 
 Both need the authority key.

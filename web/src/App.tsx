@@ -229,7 +229,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         onSendAlert={() => setAlertOpen(true)}
         onRingPhones={() => setCallOpen(true)}
         onConfirmProposal={(id) => void server.updateIncident(id, { status: 'active' })}
-        onDismissProposal={(id) => { setSelection(null); void server.deleteIncident(id); }}
+        onDismissProposal={(id) => { setSelection(null); void server.updateIncident(id, { status: 'dismissed' }); }}
       />
       {draft && isDrawing(draft) && (
         <DrawingBar

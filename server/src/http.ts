@@ -7,7 +7,7 @@ import { hasWriteKey, isWrite } from './auth.ts';
 import { collection, estimateFeatures, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
 import { loadKhersonDemo } from './kherson-demo.ts';
 import type { Store } from './store.ts';
-import { ESTIMATE_MODELS, type EstimateModel } from './types.ts';
+import { ESTIMATE_MODELS, INCIDENT_STATUSES, UNPUBLISHED_STATUSES, type EstimateModel, type IncidentStatus } from './types.ts';
 import {
   estimateInput, floodAreaInput, floodAreaPatch, incidentInput, incidentPatch, InvalidInput, refugeInput, refugePatch,
 } from './validation.ts';
@@ -115,7 +115,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       const since = Number(url.searchParams.get('since') ?? '0');
       if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'since must be a revision number (0 or more)');
       const changes = store.changesSince(since);
-      // Proposals wait for review; phones never receive them. The dashboard asks with ?proposed=1.
+      // Suggestions (proposed or dismissed) are for review; phones never receive them. The dashboard asks with ?proposed=1.
       const withProposals = url.searchParams.get('proposed') === '1';
       const replay = store.khersonReplay();
       const scenario = demo && replay.revision > since ? demo.featuresFor[replay.stage] : null;
@@ -124,7 +124,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
         revision: changes.revision,
         refuges: collection(changes.refuges.filter((r) => !r.deletedAt).map(refugeFeature)),
         incidents: collection(changes.incidents
-          .filter((i) => !i.deletedAt && (withProposals || i.status !== 'proposed')).map(incidentFeature)),
+          .filter((i) => !i.deletedAt && (withProposals || !UNPUBLISHED_STATUSES.includes(i.status))).map(incidentFeature)),
         floods: collection(changes.floodAreas.filter((f) => !f.deletedAt).map(floodAreaFeature)),
         estimates: collection(estimateFeatures(changes.estimates)),
         ...(khersonDemoEnabled ? { demoStage: replay.stage } : {}),
@@ -245,12 +245,12 @@ function found<T>(value: T | null): T {
   return value;
 }
 
-/** `?status=`: active, resolved, proposed or all. Without it: active and resolved, never proposals. */
-function statusFilter(url: URL): 'active' | 'resolved' | 'proposed' | 'all' | 'published' {
+/** `?status=`: one status, or all. Without it: active and resolved, never suggestions under review or dismissed. */
+function statusFilter(url: URL): IncidentStatus | 'all' | 'published' {
   const status = url.searchParams.get('status');
   if (status === null) return 'published';
-  if (status === 'active' || status === 'resolved' || status === 'proposed' || status === 'all') return status;
-  throw new HttpError(400, 'status must be active, resolved, proposed or all');
+  if (status === 'all' || (INCIDENT_STATUSES as readonly string[]).includes(status)) return status as IncidentStatus | 'all';
+  throw new HttpError(400, 'status must be active, resolved, proposed, dismissed or all');
 }
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
