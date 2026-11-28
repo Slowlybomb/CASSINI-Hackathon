@@ -27,7 +27,7 @@ class ServerChanges {
     final features = <MapFeature>[];
     final raw = <Map<String, dynamic>>[];
     for (final group in _groups) {
-      if ((group == 'floods' || group == 'scenario') && json[group] == null) {
+      if (group != 'refuges' && group != 'incidents' && json[group] == null) {
         continue;
       }
       final collection = jsonObject(json[group]);
@@ -57,7 +57,13 @@ class ServerChanges {
     );
   }
 
-  static const _groups = ['refuges', 'incidents', 'floods', 'scenario'];
+  static const _groups = [
+    'refuges',
+    'incidents',
+    'floods',
+    'scenario',
+    'estimates',
+  ];
 
   final int revision;
   final List<MapFeature> features;

@@ -22,6 +22,7 @@ export async function loadSnapshot() {
     refuges: FeatureCollection;
     incidents: FeatureCollection;
     floods?: FeatureCollection;
+    estimates?: FeatureCollection;
     scenario?: FeatureCollection;
     demoStage?: KhersonStage;
   }>('GET', '/updates');
@@ -29,6 +30,7 @@ export async function loadSnapshot() {
     refuges: body.refuges.features.map(refugeFrom),
     incidents: body.incidents.features.map(incidentFrom),
     floods: body.floods ? [...parseFeatureCollection(JSON.stringify(body.floods)).values()] : [],
+    estimates: body.estimates ? [...parseFeatureCollection(JSON.stringify(body.estimates)).values()] : [],
     scenario: body.scenario ? [...parseFeatureCollection(JSON.stringify(body.scenario)).values()] : [],
     demoStage: body.demoStage ?? null,
   };

@@ -12,6 +12,7 @@ const _geometryFor = {
   'route': {'LineString'},
   'context': {'LineString'},
   'flood': {'Polygon', 'MultiPolygon'},
+  'fire': {'Polygon', 'MultiPolygon'},
 };
 
 /// One GeoJSON feature from the SAOL server, validated for drawing.
@@ -28,6 +29,7 @@ class MapFeature {
     required this.refugeId,
     required this.simulated,
     required this.estimated,
+    required this.regionId,
     required this.attribution,
     required this.status,
     required this.severity,
@@ -63,6 +65,9 @@ class MapFeature {
 
   /// Whether the feature is a model estimate, such as an AI-detected hazard.
   final bool estimated;
+
+  /// The SAOL region for an estimate synced from the server.
+  final String? regionId;
 
   /// Credit the data license requires, shown on the map.
   final String? attribution;
@@ -142,6 +147,7 @@ class MapFeature {
       refugeId: jsonOptionalString(properties['refugeId']),
       simulated: jsonOptionalBool(properties['simulated']),
       estimated: jsonOptionalBool(properties['estimated']) ?? false,
+      regionId: jsonOptionalString(properties['regionId']),
       attribution: jsonOptionalString(properties['attribution']),
       status: jsonOptionalString(properties['status']),
       severity: jsonOptionalString(properties['severity']),

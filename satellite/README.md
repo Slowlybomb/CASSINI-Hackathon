@@ -1,6 +1,6 @@
 # Copernicus imagery downloader
 
-This local Python tool retrieves georeferenced imagery for SAOL. It supports Sentinel-1 GRD VV radar and Sentinel-2 L2A natural-colour optical imagery. VV transmits and receives vertically polarized radar signals.
+This local Python tool retrieves georeferenced imagery for SAOL. It supports Sentinel-1 GRD VV radar and Sentinel-2 L2A natural-colour or six-band reflectance imagery. The [SAOL models](../ml/README.md#publish-an-estimate-to-saol) use the reflectance download.
 
 An evalscript tells Sentinel Hub which values to return. The VV script preserves calibrated backscatter in band 1 and the validity mask in band 2. The true-colour script scales Sentinel-2 bands B04, B03 and B02 into an 8-bit RGB image. GeoTIFF stores the pixel values along with the information needed to place the image on a map. See the [Flutter app plan](../app/PLAN.md) for the flood footprint handoff.
 
@@ -56,13 +56,15 @@ Edit [request.json](../request.json). The example covers Kherson, Ukraine, from 
 | `start_date` | String | First UTC date, inclusive, in `YYYY-MM-DD` |
 | `end_date` | String | Last UTC date, inclusive, in `YYYY-MM-DD` |
 | `collection` | String | `sentinel-1-grd` or `sentinel-2-l2a` |
-| `image_type` | String | `VV` for Sentinel-1 or `true_color` for Sentinel-2 |
+| `image_type` | String | `VV` for Sentinel-1 or `true_color` or `reflectance` for Sentinel-2 |
 | `width` | Integer | Output pixels across, 1 to 2500 |
 | `height` | Integer | Output pixels down, 1 to 2500 |
 | `format` | String | `tiff` |
 | `speckle_filter` | Optional boolean | Set to `true` for a 3 × 3 Lee filter on Sentinel-1 VV. Defaults to `false`. |
 
 For a smoother radar view, add `"speckle_filter": true` to a Sentinel-1 VV request. Copernicus applies the filter before returning the GeoTIFF. Larger changes in pixel values near sharp edges are possible, so use the same setting when comparing scenes. [Sentinel-1 speckle filtering](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/S1GRD.html#speckle-filtering)
+
+For inference, set `collection` to `sentinel-2-l2a` and `image_type` to `reflectance`. The GeoTIFF stores B02, B03, B04, B08, B11 and B12 in that order as 16-bit reflectance scaled by 10,000. The evalscript keeps pixels classified as vegetation, bare soil or water. The acquisition sidecar records usable pixel coverage. For a flood pair, select separate before and after acquisitions with the same footprint and image dimensions. [Sentinel-2 bands and scene classification](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/S2L2A.html)
 
 Run `python main.py` and choose a numbered acquisition. You can pass a different request file as a positional argument. An illustrative terminal session follows.
 
@@ -90,6 +92,7 @@ satellite/
   download.py               Process request, GeoTIFF validation and storage
   evalscripts/vv.js         VV and validity mask
   evalscripts/true_color.js Natural-colour RGB
+  evalscripts/reflectance.js Six bands for model inference
 satellite_images/           Local downloads
 tests/                     Downloader tests
 ```

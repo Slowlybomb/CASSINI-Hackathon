@@ -79,3 +79,22 @@ export type IncidentInput = Pick<Incident, 'type' | 'severity' | 'status' | 'tit
 export type FloodAreaInput = Pick<FloodArea, 'name' | 'geometry' | 'source' | 'attribution'> & {
   observedAt?: string;
 };
+
+export const ESTIMATE_MODELS = ['flood-ensemble', 'fire-s2'] as const;
+export type EstimateModel = (typeof ESTIMATE_MODELS)[number];
+
+export interface EstimateInput {
+  geometry: FloodGeometry | null;
+  source: string;
+  observedAt: string;
+  beforeObservedAt: string | null;
+  simulated: boolean;
+}
+
+export interface Estimate extends EstimateInput {
+  id: string;
+  model: EstimateModel;
+  regionId: string;
+  revision: number;
+  updatedAt: string;
+}

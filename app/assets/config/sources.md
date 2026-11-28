@@ -38,3 +38,13 @@ Checked 2026-11-28 with the team's CDSE account. CDSE is the infrastructure the 
 | Flood-date imagery | Sentinel-2 has two passes over Kherson in the week after the breach. 8 June 2023 is cloud-covered over the city. 13 June 2023 shows flood water on the floodplains but has scattered cloud, including near the west end of the route. A recent clear image (summer 2026) is cloud-free but shows no flood. |
 
 Keep EOxCloudless 2023 for the prototype. Switch to CDSE if the non-commercial license becomes a problem, or if dated imagery of the flood is wanted (13 June 2023), accepting the cloud and the quota.
+
+## Road graph for routing
+
+| Item | Value |
+| --- | --- |
+| File | [roads.json](roads.json), built by `app/tool/build_road_graph.py` |
+| Data | OpenStreetMap roads and paths a person on foot can use (no motorways), via the Overpass API, retrieved 2026-11-28 |
+| Size | 57,803 nodes and 11,991 ways inside the region bounds, about 1.1 MB |
+| License | © OpenStreetMap contributors, ODbL. The map's credit line shows it with every calculated route. |
+| Rebuild | `python3 tool/build_road_graph.py` from `app/` downloads fresh data for the bounds in `region.json`. |

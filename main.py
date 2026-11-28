@@ -55,8 +55,12 @@ def load_request(path):
         raise ValueError("start_date must be on or before end_date.")
 
     imagery = (config.get("collection"), config.get("image_type"))
-    if imagery not in (("sentinel-1-grd", "VV"), ("sentinel-2-l2a", "true_color")) or config.get("format") != "tiff":
-        raise ValueError("Supported TIFF outputs are sentinel-1-grd VV and sentinel-2-l2a true_color.")
+    if imagery not in (
+        ("sentinel-1-grd", "VV"),
+        ("sentinel-2-l2a", "true_color"),
+        ("sentinel-2-l2a", "reflectance"),
+    ) or config.get("format") != "tiff":
+        raise ValueError("Use TIFF with Sentinel-1 VV, Sentinel-2 true_color, or Sentinel-2 reflectance.")
     speckle_filter = config.get("speckle_filter", False)
     if type(speckle_filter) is not bool:
         raise ValueError("speckle_filter must be true or false.")
@@ -85,7 +89,7 @@ def select_acquisition(acquisitions):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Download Sentinel-1 VV or Sentinel-2 true-colour imagery from Copernicus.")
+    parser = argparse.ArgumentParser(description="Download Sentinel-1 or Sentinel-2 imagery from Copernicus.")
     parser.add_argument("request", type=Path, nargs="?", default=ROOT / "request.json")
     args = parser.parse_args()
     try:

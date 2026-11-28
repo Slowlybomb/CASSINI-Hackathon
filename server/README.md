@@ -32,6 +32,7 @@ It sends every Polygon or MultiPolygon feature whose `kind` is `flood` (or missi
 | `DB_PATH` | `server/data/saol.db` |
 | `ADVERTISE` | `1`: announce the server to phones with Bonjour (`dns-sd` on macOS, `avahi-publish` on Linux). `0` turns it off. |
 | `SAOL_KHERSON_DEMO` | `0`: set to `1` to enable the Kherson exercise controls on the dashboard. |
+| `SAOL_ESTIMATE_TOKEN` | Unset. Set a private token to enable publishing model results. |
 
 ## API
 
@@ -53,6 +54,8 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `GET` / `PATCH` / `DELETE /floods/{id}` | As for refuges |
 | `GET /updates?since={revision}` | Changes after a revision, including deletions. Omit `since` for a full snapshot. |
 | `GET /events` | Server-sent events: `change` with `{ "revision" }` after every write |
+| `GET /estimates` | Current published model estimates as a GeoJSON FeatureCollection. |
+| `PUT /estimates/{model}/{region}` | Publish or clear one model layer. Requires `Authorization: Bearer <token>`. |
 | `POST /demo/kherson` | With `SAOL_KHERSON_DEMO=1`, publish the exercise stage from `{ "stage": "initial" \| "closure" \| "off" }`. Returns the selected stage. |
 
 Allowed values:
@@ -127,6 +130,12 @@ The dashboard reads a full snapshot of refuges, incidents, and flood areas from 
 Start the server with `SAOL_KHERSON_DEMO=1 npm start`. In the dashboard’s **Situation** panel, choose **Start exercise**, then **Publish bridge closure**. The phone receives the closure and replacement route together at one revision. **Reset exercise** restores the initial route and **End** removes the exercise features. The stage survives a server restart. Starting the server with the exercise disabled ends any previously published stage.
 
 While enabled, `/updates` includes `demoStage`. A replay change also includes the current `scenario` FeatureCollection and `deleted.scenario` IDs to remove, including any superseded route. The exercise uses the shared historical fixture and keeps simulated points, routes, and closures separate from refuge and incident records entered through the dashboard. The archive flood outline retains its observation time and attribution.
+
+### Model estimates
+
+Use `ml/publish.py` to run inference and submit its output. The API accepts `flood-ensemble` and `fire-s2` for a lowercase region ID such as `kherson`. The request body supplies `geometry` (WGS84 Polygon, MultiPolygon or `null`), `source`, `observedAt` (the image acquisition in UTC), and a boolean `simulated`. Flood runs also supply `beforeObservedAt`. A null geometry clears a layer and sends its ID in `deleted.estimates`. A result older than the published acquisition returns HTTP 409. Use loopback or HTTPS when transmitting the publishing token.
+
+The response includes the revision and a GeoJSON `feature` or `null`. `/updates` sends changed estimates in the `estimates` FeatureCollection. Model and region determine a stable ID so an updated layer replaces its earlier geometry. The server sets `estimated: true` and Copernicus attribution on the output.
 
 ## Code layout
 

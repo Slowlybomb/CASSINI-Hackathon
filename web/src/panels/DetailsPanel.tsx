@@ -129,15 +129,20 @@ function FeatureDetails({ situation, id }: { situation: Situation; id: string })
   return (
     <>
       <p className="muted small">{kindLabel(feature.kind)}</p>
-      <h3>{feature.label} <ProvenanceChip provenance={provenanceOf(feature)} /></h3>
+      <h3>{feature.label} <ProvenanceChip provenance={provenanceOf(feature)} />
+        {feature.estimated && feature.simulated && <> <ProvenanceChip provenance="Simulated" /></>}
+      </h3>
       <dl>
-        <dt>Time</dt>
+        <dt>{feature.estimated ? 'Imagery acquired' : 'Time'}</dt>
         <dd>
           {feature.observedAt ? formatUtc(feature.observedAt) : 'Time unavailable'}
           {feature.properties.revision === undefined && feature.observedAt && situation.updatedAt && (
             <span className="muted"> · {formatRelative(feature.observedAt, situation.updatedAt)}</span>
           )}
         </dd>
+        {typeof feature.properties.beforeObservedAt === 'string' && (
+          <><dt>Baseline imagery</dt><dd>{feature.properties.beforeObservedAt}</dd></>
+        )}
         {feature.distanceM && (<><dt>Length</dt><dd>{formatDistance(feature.distanceM)}</dd></>)}
         <dt>Source</dt>
         <dd>{feature.source}</dd>

@@ -61,9 +61,10 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   const feed = useLiveFeed(sources, liveStart);
   const server = useServerData();
   const situation = useMemo(() => {
-    if (feed.inHistory || (server.floods.length === 0 && server.scenario.length === 0)) return feed.situation;
+    if (feed.inHistory) return feed.situation;
     // An imported copy of the bundled survey supersedes its demo outline.
-    const features = new Map([...feed.situation.features, ...server.scenario].map((feature) => [feature.id, feature]));
+    const features = new Map([...feed.situation.features, ...server.scenario, ...server.estimates]
+      .map((feature) => [feature.id, feature]));
     const floods = server.floods.map((flood) => {
       const bundled = [...features.values()].find((feature) =>
         scenario.features.has(feature.id) && feature.kind === 'flood' &&
@@ -77,7 +78,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
       } };
     });
     return { ...feed.situation, features: [...features.values(), ...floods] };
-  }, [feed.inHistory, feed.situation, scenario, server.floods, server.scenario]);
+  }, [feed.inHistory, feed.situation, scenario, server.floods, server.scenario, server.estimates]);
 
   const basemaps = useMemo(() => basemapsFor(scenario.manifest), [scenario]);
   const [basemap, setBasemap] = useState(() => basemaps.find((b) => b.id === 'satellite') ?? basemaps[0] ?? null);
@@ -151,7 +152,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
 
   const floodCredits = new Set<string>();
   for (const feature of situation.features) {
-    if (feature.kind !== 'flood' || feature.estimated) continue;
+    if (feature.kind !== 'flood' && !feature.estimated) continue;
     if (typeof feature.properties.attribution === 'string') floodCredits.add(feature.properties.attribution);
     else if (scenario.features.get(feature.id) === feature && scenario.manifest.dataAttribution) {
       floodCredits.add(scenario.manifest.dataAttribution);
@@ -202,7 +203,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         incidents={server.incidents}
         connection={server.connection}
         selection={selection}
-        estimatesConfigured={estimatesConfigured}
+        estimatesConfigured={estimatesConfigured || server.estimates.length > 0}
         drawing={draft !== null}
         demoStage={server.demoStage}
         publishingReplay={publishingReplay}

@@ -13,6 +13,16 @@ from .catalog import utc_string
 
 PROCESS_URL = "https://sh.dataspace.copernicus.eu/process/v1"
 EVALSCRIPTS = Path(__file__).parent / "evalscripts"
+OUTPUT_DTYPES = {
+    "VV": ("float32",) * 2,
+    "true_color": ("uint8",) * 3,
+    "reflectance": ("uint16",) * 6,
+}
+MEASUREMENT_UNITS = {
+    "VV": "linear power ratio",
+    "true_color": "scaled RGB display values (0–255)",
+    "reflectance": "B02, B03, B04, B08, B11, B12; reflectance multiplied by 10000",
+}
 
 
 def process_request(config, acquisition):
@@ -58,7 +68,7 @@ def process_request(config, acquisition):
 
 def raster_metadata(content, config):
     radar = config["image_type"] == "VV"
-    expected_dtypes = ("float32", "float32") if radar else ("uint8", "uint8", "uint8")
+    expected_dtypes = OUTPUT_DTYPES[config["image_type"]]
     try:
         with MemoryFile(content) as memory, memory.open() as image:
             if (
@@ -75,8 +85,12 @@ def raster_metadata(content, config):
                 if not valid_pixels:
                     raise CopernicusError("The downloaded image has no valid radar pixels.")
                 coverage = valid_pixels / mask.size
-            elif not image.read().any():
-                raise CopernicusError("The downloaded true-colour image is entirely black.")
+            else:
+                valid = image.read().any(axis=0)
+                if not valid.any():
+                    raise CopernicusError("The downloaded image has no usable pixels.")
+                if config["image_type"] == "reflectance":
+                    coverage = float(valid.mean())
             return {
                 "crs": image.crs.to_string(),
                 "spatial_resolution": list(image.res),
@@ -135,7 +149,7 @@ def download(client, config, acquisition, root):
         "selected_orbit_direction": acquisition.orbit_direction,
         "selected_relative_orbit": acquisition.relative_orbit,
         "confirmed_process_sources": None,
-        "measurement_units": "linear power ratio" if config["image_type"] == "VV" else "scaled RGB display values (0–255)",
+        "measurement_units": MEASUREMENT_UNITS[config["image_type"]],
         "processing_parameters": body["input"]["data"][0],
         "downloaded_at": utc_string(datetime.now(timezone.utc)),
     }

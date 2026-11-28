@@ -111,7 +111,9 @@ The CASSINI Hackathon tools page lists the following resources for participants.
 
 The [emergency management dashboard](web/README.md) for authorities is a React and TypeScript web app. It shows the observed flood and a simulated feed of field reports, and authorities use it to record incidents and refuges. The [SAOL server](server/README.md), Node.js and SQLite, stores those and serves them to the phone app. The civilian iPhone app uses Flutter and MapLibre. It syncs refuges and incidents from the server, is told about changes instantly while online, and keeps the last data and saved maps available offline. See the [mobile app workspace](app/README.md) for setup and its implementation plan.
 
-The [machine learning folder](ml/README.md) holds the hazard-detection models. They take Copernicus Sentinel-2 imagery and produce burnt-area and flood maps as GeoTIFF and GeoJSON, ready for routing. The folder also holds the Copernicus data pipeline used to build them. Each model is tested on real disasters it was not trained on.
+The [machine learning folder](ml/README.md) holds the hazard-detection models. They take Copernicus Sentinel-2 imagery and produce burned-area and flooded-land estimates as GeoTIFF and GeoJSON. The folder also holds the Copernicus data pipeline used to build them. Each model is tested on real disasters it was not trained on.
+
+The [Copernicus downloader](satellite/README.md) can produce six-band Sentinel-2 reflectance GeoTIFFs for the flood ensemble and burned-area model. [Run and publish a model](ml/README.md#publish-an-estimate-to-saol) to sync the estimate and acquisition dates through the SAOL API. The dashboard and iPhone display model estimates separately from observed hazards.
 
 ## Scope and limitations
 

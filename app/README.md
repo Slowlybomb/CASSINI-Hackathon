@@ -11,6 +11,7 @@ SAOL is a Flutter iPhone app that shows refuges, incidents, and flood areas publ
 | **House markers** | Refuges from the server. A grey house with **Full** or **Closed** is not taking people. |
 | **Red markers, lines and areas** | Active incidents from the server: closures, flooded roads, people trapped and more. Resolved incidents are hidden. |
 | **Blue areas** | Flood areas from the server, such as outlines traced from satellite radar, with their source and credit. |
+| **Purple areas** | Flooded-land and burned-area estimates from the server. Tap for the imagery date and model source. The phone keeps these estimates available offline. |
 | **New update banner** | Appears when the server reports a change; the changed markers pulse. |
 | **Show route** | Frames the suggested route to the displayed refuge when the server provides one. |
 

@@ -1,6 +1,8 @@
 // Checks request bodies before they reach the database.
 
 import {
+  type EstimateInput,
+  type EstimateModel,
   type FloodAreaInput,
   type FloodGeometry,
   INCIDENT_STATUSES,
@@ -95,6 +97,36 @@ export function floodAreaPatch(body: unknown): Partial<FloodAreaInput> {
   }
   if (b.observedAt !== undefined) patch.observedAt = timestamp(b.observedAt, 'observedAt');
   return nonEmpty(patch);
+}
+
+export function estimateInput(body: unknown, model: EstimateModel): EstimateInput {
+  const b = object(body);
+  const observedAt = acquisitionTime(b.observedAt, 'observedAt');
+  const beforeObservedAt = model === 'flood-ensemble'
+    ? acquisitionTime(b.beforeObservedAt, 'beforeObservedAt')
+    : null;
+  if (beforeObservedAt && beforeObservedAt >= observedAt) {
+    throw new InvalidInput('beforeObservedAt must precede observedAt');
+  }
+  if (typeof b.simulated !== 'boolean') {
+    throw new InvalidInput('simulated must be true or false');
+  }
+  return {
+    observedAt,
+    beforeObservedAt,
+    source: text(b.source, 'source', MAX_TEXT),
+    geometry: b.geometry === null ? null : floodGeometry(b.geometry),
+    simulated: b.simulated,
+  };
+}
+
+function acquisitionTime(value: unknown, field: string): string {
+  const raw = timestamp(value, field);
+  const normalized = new Date(raw).toISOString();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(raw) || raw.slice(0, 19) !== normalized.slice(0, 19)) {
+    throw new InvalidInput(`${field} must be a valid ISO 8601 UTC acquisition time`);
+  }
+  return normalized;
 }
 
 // ---------------------------------------------------------------------------

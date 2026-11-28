@@ -19,10 +19,12 @@ from predict import load, norm
 
 def read6(path, ref=None):
     with rasterio.open(path) as s:
+        if s.crs is None or s.count != 6:
+            raise ValueError(f"{path}: expected six georeferenced Sentinel-2 bands (B02,B03,B04,B08,B11,B12)")
         if ref is None: a = s.read().astype(np.float32); ref = (s.transform, s.crs, s.height, s.width, s.profile)
         else:
             tr, crs, h, w, _ = ref; a = np.zeros((6, h, w), np.float32)
-            for i in range(6): reproject(s.read(i + 1).astype(np.float32), a[i], src_transform=s.transform, src_crs=s.crs, dst_transform=tr, dst_crs=crs, resampling=Resampling.bilinear)
+            for i in range(6): reproject(s.read(i + 1).astype(np.float32), a[i], src_transform=s.transform, src_crs=s.crs, src_nodata=0, dst_transform=tr, dst_crs=crs, dst_nodata=0, resampling=Resampling.bilinear)
     a = np.nan_to_num(a)
     if a.max() > 2: a = a / 10000.0
     return a, ref
@@ -60,9 +62,11 @@ def water(r, s1, c1, s2):
     return (p1 + p2) / 2
 
 def run(before, after, name):
-    s1, c1 = load("water_s2"); s2 = ort.InferenceSession(f"{HERE}/models/water_s2_v2.onnx", providers=["CPUExecutionProvider"])
     a, ref = read6(after); b, _ = read6(before, ref); tr, crs, h, w, prof = ref
     valid = (a.sum(0) > 0) & (b.sum(0) > 0)
+    if not valid.any():
+        raise ValueError("The before and after images have no overlapping usable pixels")
+    s1, c1 = load("water_s2"); s2 = ort.InferenceSession(f"{HERE}/models/water_s2_v2.onnx", providers=["CPUExecutionProvider"])
     wa, wb = water(a, s1, c1, s2) > 0.5, water(b, s1, c1, s2) > 0.5
     flood = wa & ~wb & valid; res = abs(tr.a * tr.e)
     p = {k: v for k, v in prof.items() if k != "photometric"}; p.update(count=1, dtype="uint8", nodata=None, compress="deflate")
@@ -71,7 +75,7 @@ def run(before, after, name):
              for g, v in features.shapes(flood.astype("uint8"), mask=flood, transform=tr)]
     json.dump({"type": "FeatureCollection", "features": feats}, open(f"{name}_flood.geojson", "w"))
     fa, fb = falsecolor(a), falsecolor(b); ov = np.moveaxis(fa, 0, -1).copy(); ov[wa & wb & valid] = (40, 90, 230); ov[flood] = (230, 30, 30)
-    s = 700 / max(h, w); ims = [Image.fromarray(x).resize((int(w * s), int(h * s))) for x in (np.moveaxis(fb, 0, -1), np.moveaxis(fa, 0, -1), ov)]
+    s = 700 / max(h, w); ims = [Image.fromarray(x).resize((max(1, int(w * s)), max(1, int(h * s)))) for x in (np.moveaxis(fb, 0, -1), np.moveaxis(fa, 0, -1), ov)]
     sheet = Image.new("RGB", (sum(i.width for i in ims) + 20, ims[0].height), "white"); x = 0
     for i in ims: sheet.paste(i, (x, 0)); x += i.width + 10
     sheet.save(f"{name}_flood_preview.png")

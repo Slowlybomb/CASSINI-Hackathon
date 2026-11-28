@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/geo.dart';
 import '../data/local_store.dart';
+import '../data/road_router.dart';
 import '../data/map_feature.dart';
 import '../data/region_config.dart';
 import '../data/server_discovery.dart';
@@ -16,7 +18,6 @@ import '../data/sync_controller.dart';
 import 'feature_details.dart';
 import 'hazard_map.dart';
 import 'how_it_works.dart';
-import 'recent_changes.dart';
 
 /// The app's main screen: refuges and incidents from the SAOL server on an
 /// offline-capable map.
@@ -49,8 +50,23 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
   MapFeature? _location;
   _Safety? _safety;
   MapFeature? _activeRoute;
-  MapFeature? _suggestedRefuge;
   int _routeFocusRequest = 0;
+
+  /// Roads for routing on the phone; null until loaded or if missing.
+  RoadGraph? _roads;
+
+  /// Open refuges, nearest first, shown in the carousel.
+  List<MapFeature> _places = const [];
+  String? _selectedRefugeId;
+  final _carousel = PageController(viewportFraction: 0.9);
+
+  /// Routes found on the phone, by refuge ID. Each is kept until the hazards,
+  /// the start, or the refuge change, so polling does not recalculate them.
+  final _routes = <String, _RouteState>{};
+  String _hazardKey = '';
+
+  /// Routes published by the server (an exercise), by refuge ID.
+  Map<String, MapFeature> _serverRoutes = const {};
 
   Arrival? _banner;
   Set<String> _highlighted = const {};
@@ -98,13 +114,17 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
         'properties': {
           'kind': 'location',
           'label': place == null ? 'Your location' : 'Your location · $place',
-          'source':
-              'Simulated position from the app settings, not the phone GPS',
-          'simulated': true,
+          'source': 'Position set in the app settings',
         },
       });
     }
     _drawnFeatures = [?_location];
+    try {
+      final source = await rootBundle.loadString(RoadGraph.assetPath);
+      _roads = await _parseRoadsInBackground(source);
+    } catch (error) {
+      debugPrint('Routing is unavailable: $error');
+    }
     _sync = sync;
     await sync.start();
   }
@@ -119,7 +139,10 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
       final floods = <MapFeature>[];
       _visible = List.unmodifiable([
         for (final feature in snapshot.visible)
-          if (feature.kind != 'flood' || _includeFlood(feature, floods))
+          if (_inRegion(feature) &&
+              (feature.kind != 'flood' ||
+                  feature.estimated ||
+                  _includeFlood(feature, floods)))
             feature,
       ]);
       if (_banner?.features.any((f) => !snapshot.features.containsKey(f.id)) ??
@@ -127,13 +150,45 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
         _banner = null;
       }
       final start = _visible.where((f) => f.kind == 'start').firstOrNull;
-      _safety = _Safety.of(start ?? _location, _visible);
-      _activeRoute = _visible.where((f) {
-        final refuge = snapshot.features[f.refugeId];
-        return f.kind == 'route' && refuge != null && _isOpenRefuge(refuge);
-      }).firstOrNull;
-      _suggestedRefuge =
-          snapshot.features[_activeRoute?.refugeId] ?? _safety?.refuge;
+      final from = start ?? _location;
+      _safety = _Safety.of(from, _visible);
+      _serverRoutes = {
+        for (final f in _visible)
+          if (f.kind == 'route' &&
+              f.refugeId != null &&
+              snapshot.features[f.refugeId!] != null &&
+              _isOpenRefuge(snapshot.features[f.refugeId!]!))
+            f.refugeId!: f,
+      };
+      final here = from == null ? null : _pointOf(from);
+      _places = [..._visible.where(_isOpenRefuge)]
+        ..sort(
+          (a, b) => here == null
+              ? a.label.compareTo(b.label)
+              : distanceMetres(
+                  here,
+                  _pointOf(a),
+                ).compareTo(distanceMetres(here, _pointOf(b))),
+        );
+      _hazardKey = [
+        if (here != null) '${here.$1},${here.$2}',
+        for (final f in _visible)
+          if (f.kind == 'closure' || f.kind == 'incident' || f.kind == 'flood')
+            '${f.id}@${f.updatedAt?.toIso8601String()}',
+      ].join('|');
+      // Keep the chosen refuge if it is still open, otherwise the nearest.
+      final previous = _selectedRefugeId;
+      if (!_places.any((f) => f.id == previous)) {
+        _selectedRefugeId = _places.firstOrNull?.id;
+        _routes.clear();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_carousel.hasClients) _carousel.jumpToPage(0);
+        });
+      }
+      if (_selectedPlace case final refuge?) {
+        unawaited(_ensureRoute(refuge, focus: previous == null));
+      }
+      _activeRoute = _routeFor(_selectedRefugeId);
       _drawnFeatures = List.unmodifiable([
         ..._visible.where((f) => f.kind != 'route'),
         if (start == null) ?_location,
@@ -141,6 +196,11 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     }
     if (mounted) setState(() {});
   }
+
+  bool _inRegion(MapFeature feature) =>
+      !feature.estimated ||
+      feature.regionId == null ||
+      feature.regionId == _region?.regionId;
 
   // The historical outline can arrive both as a server import and with the exercise.
   bool _includeFlood(MapFeature flood, List<MapFeature> floods) {
@@ -159,7 +219,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
 
   void _onArrival(Arrival arrival) {
     if (!mounted) return;
-    final features = _byImportance(arrival.features);
+    final features = _byImportance(arrival.features.where(_inRegion));
     if (features.isEmpty) return;
     unawaited(HapticFeedback.heavyImpact());
     _bannerTimer?.cancel();
@@ -178,6 +238,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
 
   @override
   void dispose() {
+    _carousel.dispose();
     _bannerTimer?.cancel();
     _highlightTimer?.cancel();
     unawaited(_arrivals?.cancel());
@@ -193,7 +254,119 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
         features,
         now: DateTime.now().toUtc(),
         title: title,
+        onRoute: _canRoute ? (refuge) => _selectPlace(refuge) : null,
       );
+
+  /// The point routes start from: an exercise start point, else the user.
+  MapFeature? get _routeStart =>
+      _visible.where((f) => f.kind == 'start').firstOrNull ?? _location;
+
+  bool get _canRoute => _roads != null && _routeStart != null;
+
+  static LonLat _pointOf(MapFeature feature) {
+    final c =
+        (feature.geoJson['geometry'] as Map<String, dynamic>)['coordinates']
+            as List<dynamic>;
+    return ((c[0] as num).toDouble(), (c[1] as num).toDouble());
+  }
+
+  MapFeature? get _selectedPlace =>
+      _places.where((f) => f.id == _selectedRefugeId).firstOrNull;
+
+  /// The route to show for a refuge: one found on the phone, else one the
+  /// server published.
+  MapFeature? _routeFor(String? refugeId) => refugeId == null
+      ? null
+      : _routes[refugeId]?.route ?? _serverRoutes[refugeId];
+
+  /// Selects a refuge, scrolls the carousel to it, and shows its route.
+  void _selectPlace(MapFeature refuge, {bool scroll = true}) {
+    final index = _places.indexWhere((f) => f.id == refuge.id);
+    if (index < 0) return;
+    setState(() {
+      _selectedRefugeId = refuge.id;
+      _activeRoute = _routeFor(refuge.id);
+      if (_activeRoute != null) _routeFocusRequest++;
+    });
+    if (scroll && _carousel.hasClients && _carousel.page?.round() != index) {
+      unawaited(
+        _carousel.animateToPage(
+          index,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
+    unawaited(_ensureRoute(refuge, focus: true));
+  }
+
+  /// Finds a route to [refuge] in the background unless an up-to-date one
+  /// is already known. The previous route stays visible meanwhile.
+  Future<void> _ensureRoute(MapFeature refuge, {bool focus = false}) async {
+    final roads = _roads;
+    final start = _routeStart;
+    if (roads == null || start == null) return;
+    final key = '$_hazardKey|${refuge.id}@${refuge.updatedAt}';
+    final known = _routes[refuge.id];
+    if (known != null && known.key == key) return;
+    _routes[refuge.id] = _RouteState(key, known?.route, pending: true);
+    final from = _pointOf(start);
+    final to = _pointOf(refuge);
+    final hazards = [
+      for (final f in _visible)
+        if (f.kind == 'closure' || f.kind == 'incident' || f.kind == 'flood') f,
+    ];
+    if (mounted) setState(() {});
+    RoadRoute? found;
+    try {
+      found = await _routeInBackground(roads, from, to, hazards);
+    } catch (error) {
+      debugPrint('Route search failed: $error');
+    }
+    // Ignore a result that newer data has already replaced.
+    if (!mounted || _routes[refuge.id]?.key != key) return;
+    final route = found == null ? null : _routeFeature(found, refuge);
+    setState(() {
+      _routes[refuge.id] = _RouteState(key, route);
+      if (_selectedRefugeId == refuge.id) {
+        _activeRoute = _routeFor(refuge.id);
+        if (focus && route != null) _routeFocusRequest++;
+      }
+    });
+  }
+
+  MapFeature _routeFeature(RoadRoute found, MapFeature refuge) =>
+      MapFeature.fromJson({
+        'type': 'Feature',
+        'id': 'saol-route-${refuge.id}',
+        'geometry': {
+          'type': 'LineString',
+          'coordinates': [
+            for (final (lon, lat) in found.positions) [lon, lat],
+          ],
+        },
+        'properties': {
+          'kind': 'route',
+          'label': found.hazardMetres > 0
+              ? 'Route to ${refuge.label}'
+              : 'Safe route to ${refuge.label}',
+          if (found.hazardMetres > 0)
+            'description':
+                'No fully safe route: this way crosses about '
+                '${formatDistance(found.hazardMetres)} of mapped flood water, '
+                'the least of any route. Take care and follow official '
+                'instructions.',
+          'source':
+              'Calculated on this phone from OpenStreetMap roads, avoiding '
+              'reported closures, incidents and flood areas',
+          'estimated': true,
+          'observedAt': DateTime.now().toUtc().toIso8601String(),
+          'distanceM': found.metres,
+          'refugeId': refuge.id,
+          // Only shown when the basemap credit does not already say it.
+          'attribution': '© OpenStreetMap contributors',
+        },
+      });
 
   /// Hazards first, then refuges.
   List<MapFeature> _byImportance(Iterable<MapFeature> features) => [
@@ -201,6 +374,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
       'closure',
       'incident',
       'flood',
+      'fire',
       'refuge',
       'route',
     ])
@@ -270,10 +444,16 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
   Widget _reportBanner(Arrival arrival) {
     final first = arrival.features.first;
     final more = arrival.features.length - 1;
-    final hazard = const ['closure', 'incident', 'flood'].contains(first.kind);
+    final hazard = const [
+      'closure',
+      'incident',
+      'flood',
+      'fire',
+    ].contains(first.kind);
     final theme = Theme.of(context);
     final kind = switch (first.kind) {
       'refuge' => 'Refuge ${first.status ?? 'open'}',
+      _ when first.estimated => 'Model estimate',
       'flood' => 'Flood area',
       'route' => 'Suggested route',
       _ when first.resolved => '${first.typeLabel ?? 'Incident'} resolved',
@@ -347,51 +527,164 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     );
   }
 
-  Widget _refugeAction(MapFeature refuge, SyncController sync) {
+  /// Open refuges as swipeable cards, nearest first. The card in view is the
+  /// selected refuge; its route is drawn on the map.
+  Widget _placesCarousel(SyncController sync) {
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4);
+    return SizedBox(
+      height: 150 * scale,
+      child: PageView.builder(
+        controller: _carousel,
+        padEnds: false,
+        itemCount: _places.length,
+        onPageChanged: (index) => _selectPlace(_places[index], scroll: false),
+        itemBuilder: (context, index) =>
+            _placeCard(_places[index], index, sync),
+      ),
+    );
+  }
+
+  Widget _placeCard(MapFeature refuge, int index, SyncController sync) {
     final theme = Theme.of(context);
-    final route = _activeRoute;
+    final small = theme.textTheme.bodySmall;
+    final muted = small?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    const warning = Color(0xFFF4B4A9);
+    final selected = refuge.id == _selectedRefugeId;
+    final state = _routes[refuge.id];
+    final route = _routeFor(refuge.id);
     final current =
         sync.online &&
         (sync.state == SyncState.synced ||
             (sync.state == SyncState.syncing && sync.live));
-    final distance = route?.distanceM;
-    final straightLineDistance = _safety?.refuge?.id == refuge.id
-        ? _safety?.refugeMetres
-        : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(refuge.label, style: theme.textTheme.titleMedium),
-        Text(
-          [
-            if (refuge.simulated == true || route?.simulated == true)
-              'Simulated',
-            if (current) 'Open',
-            if (!current) 'Last reported open',
-            if (distance != null)
-              routeLength(distance)
-            else if (straightLineDistance != null)
-              '${formatDistance(straightLineDistance)} straight line',
-          ].join(' · '),
-          style: theme.textTheme.bodySmall,
-        ),
-        if (route?.description case final description?)
-          Text(description, style: theme.textTheme.bodySmall),
-        const SizedBox(height: 4),
-        if (route != null)
-          FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-            onPressed: () => setState(() => _routeFocusRequest++),
-            icon: const Icon(Icons.route, size: 18),
-            label: Text(current ? 'Show route' : 'Show saved route'),
-          )
-        else
-          TextButton(
-            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-            onPressed: () => _showDetails([refuge]),
-            child: const Text('Refuge details'),
+    final start = _routeStart;
+    final straight = start == null
+        ? null
+        : distanceMetres(_pointOf(start), _pointOf(refuge));
+    final wet = route?.description != null && route?.estimated == true;
+
+    final Widget routeLine = switch (null) {
+      _ when route?.distanceM != null => Text(
+        routeLength(route!.distanceM!),
+        style: small?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      _ when state?.pending ?? false => Row(
+        children: [
+          const SizedBox.square(
+            dimension: 12,
+            child: CircularProgressIndicator(strokeWidth: 1.5),
           ),
-      ],
+          const SizedBox(width: 8),
+          Text('Finding a safe route…', style: muted),
+        ],
+      ),
+      _ when state != null && route == null => Text(
+        'No route: closures or hazards cut it off',
+        style: small?.copyWith(color: warning, fontWeight: FontWeight.w600),
+      ),
+      _ when straight != null => Text(
+        '${formatDistance(straight)} away',
+        style: muted,
+      ),
+      _ => const SizedBox.shrink(),
+    };
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: selected ? const Color(0xFF1F1F1F) : const Color(0xFF161616),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: selected ? const Color(0xFFF2F2F2) : const Color(0xFF2C2C2C),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _selectPlace(refuge),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.home_rounded, size: 16),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        refuge.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      index == 0
+                          ? 'Nearest · ${index + 1}/${_places.length}'
+                          : '${index + 1}/${_places.length}',
+                      style: muted?.copyWith(fontSize: 11),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    current ? 'Open' : 'Last reported open',
+                    if (refuge.capacity case final capacity?)
+                      '$capacity places',
+                  ].join(' · '),
+                  style: muted,
+                ),
+                const SizedBox(height: 2),
+                routeLine,
+                if (wet)
+                  Text(
+                    'Crosses mapped flood water · take care',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: small?.copyWith(
+                      color: warning,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                const Spacer(),
+                Row(
+                  children: [
+                    if (route != null)
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
+                        onPressed: () {
+                          if (!selected) {
+                            _selectPlace(refuge);
+                          } else {
+                            setState(() => _routeFocusRequest++);
+                          }
+                        },
+                        icon: const Icon(Icons.route, size: 16),
+                        label: const Text('Show route'),
+                      ),
+                    const Spacer(),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: () => _showDetails([refuge, ?route]),
+                      child: const Text('Details'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -405,7 +698,8 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     int count(bool Function(MapFeature) test) => _visible.where(test).length;
     final open = count(_isOpenRefuge);
     final incidents = count((f) => f.kind == 'closure' || f.kind == 'incident');
-    final floods = count((f) => f.kind == 'flood');
+    final floods = count((f) => f.kind == 'flood' && !f.estimated);
+    final estimates = count((f) => f.estimated);
     String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 
     final (String heading, String line, String? note) = switch (null) {
@@ -415,6 +709,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
           plural(open, 'open refuge'),
           plural(incidents, 'incident'),
           if (floods > 0) plural(floods, 'flood area'),
+          if (estimates > 0) plural(estimates, 'estimate'),
         ].join(' · '),
         null,
       ),
@@ -438,8 +733,8 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_suggestedRefuge case final refuge?)
-          _refugeAction(refuge, sync)
+        if (_places.isNotEmpty)
+          _placesCarousel(sync)
         else if (_visible.isNotEmpty && open == 0)
           Text('No open refuge reported', style: textTheme.titleMedium),
         if (_safety case _Safety(
@@ -489,17 +784,6 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
             ],
           ),
         ),
-        if (_visible.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: RecentChanges(
-              features: _visible,
-              highlighted: _highlighted,
-              onSelect: (feature) => _showDetails([feature]),
-            ),
-          ),
-        ],
         const SizedBox(height: 6),
         Text(
           'Follow official emergency instructions.',
@@ -669,7 +953,7 @@ class _Safety {
     }
     MapFeature? flood;
     double? floodMetres;
-    for (final f in features.where((f) => f.kind == 'flood')) {
+    for (final f in features.where((f) => f.kind == 'flood' && !f.estimated)) {
       final metres = distanceToPolygons(
         polygonsOf(f.geoJson['geometry'] as Map<String, dynamic>),
         here,
@@ -686,4 +970,29 @@ class _Safety {
       floodMetres: floodMetres,
     );
   }
+}
+
+// Isolate.run sends its closure to another isolate, so the closure must not
+// capture State or async context. These top-level helpers capture only
+// their arguments.
+Future<RoadGraph> _parseRoadsInBackground(String source) =>
+    Isolate.run(() => RoadGraph.parse(source));
+
+Future<RoadRoute?> _routeInBackground(
+  RoadGraph roads,
+  LonLat from,
+  LonLat to,
+  List<MapFeature> hazards,
+) => Isolate.run(() => bestRoute(roads, from, to, hazards));
+
+/// A route found on the phone for one refuge, and the data it was found for.
+class _RouteState {
+  const _RouteState(this.key, this.route, {this.pending = false});
+
+  /// Hazards, start, and refuge the route was found for.
+  final String key;
+
+  /// The route; null when none exists (or while the first search runs).
+  final MapFeature? route;
+  final bool pending;
 }

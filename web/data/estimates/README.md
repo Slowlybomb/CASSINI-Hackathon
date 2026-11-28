@@ -1,5 +1,7 @@
 # AI estimates
 
+For live estimates that also sync to the phone, use the [model publisher](../../../ml/README.md#publish-an-estimate-to-saol). Use this folder for historical replay files bundled with the dashboard.
+
 Put model output for the dashboard here as `.geojson` files: one GeoJSON FeatureCollection per file. The dashboard loads every `*.geojson` file in this folder, shows each feature on the map and in the hazard list from its `observedAt` time, and marks it **Estimate**.
 
 Use the shared feature properties from [`app/PLAN.md`](../../../app/PLAN.md#data-handoff):
