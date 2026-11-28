@@ -36,7 +36,11 @@ void main() {
 
   test('accepts a satellite style without changing either route', () {
     const style = 'https://example.com/satellite/style.json';
-    final configured = {...data, 'satelliteStyleUrl': style};
+    final configured = {
+      ...data,
+      'satelliteStyleUrl': style,
+      'satelliteAttribution': 'Example imagery',
+    };
     final scenario = FloodScenario.parse(jsonEncode(configured), features);
 
     expect(scenario.satelliteStyleUrl, style);
@@ -104,5 +108,75 @@ void main() {
       () => FloodScenario.parse(jsonEncode(invalid), features),
       throwsFormatException,
     );
+  });
+
+  test('exposes the hazard data credit from the bundled scenario', () {
+    final scenario = FloodScenario.parse(manifest, features);
+
+    expect(scenario.dataAttribution, contains('UNOSAT'));
+  });
+
+  test('rejects an empty hazard data credit', () {
+    final invalid = {...data, 'dataAttribution': ' '};
+
+    expect(
+      () => FloodScenario.parse(jsonEncode(invalid), features),
+      throwsFormatException,
+    );
+  });
+
+  test('bundled scenario has credits for both basemaps', () {
+    final scenario = FloodScenario.parse(manifest, features);
+
+    expect(scenario.satelliteStyleUrl, isNotNull);
+    expect(scenario.basemapAttribution, contains('OpenStreetMap'));
+    expect(scenario.satelliteAttribution, contains('Copernicus Sentinel'));
+  });
+
+  test('rejects a road basemap without its credit', () {
+    final invalid = {...data}..remove('basemapAttribution');
+
+    expect(
+      () => FloodScenario.parse(jsonEncode(invalid), features),
+      throwsFormatException,
+    );
+  });
+
+  test('rejects a satellite basemap without its credit', () {
+    final invalid = {...data}..remove('satelliteAttribution');
+
+    expect(
+      () => FloodScenario.parse(jsonEncode(invalid), features),
+      throwsFormatException,
+    );
+  });
+
+  test('bundled satellite style is a valid raster style', () {
+    final style =
+        jsonDecode(File('assets/map_styles/satellite.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final sources = (style['sources'] as Map<String, dynamic>).values;
+
+    expect(style['version'], 8);
+    expect(sources.single['type'], 'raster');
+    expect(sources.single['tiles'].single, startsWith('https://'));
+  });
+
+  test('all scenario geometry lies inside the map bounds', () {
+    final bounds = (data['bounds'] as List).cast<num>();
+    final collection = jsonDecode(features) as Map<String, dynamic>;
+    void check(Object? coordinates) {
+      final list = coordinates as List;
+      if (list.first is num) {
+        expect(list[0], inInclusiveRange(bounds[0], bounds[2]));
+        expect(list[1], inInclusiveRange(bounds[1], bounds[3]));
+      } else {
+        list.forEach(check);
+      }
+    }
+
+    for (final feature in collection['features'] as List) {
+      check(feature['geometry']['coordinates']);
+    }
   });
 }

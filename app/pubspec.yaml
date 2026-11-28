@@ -16,6 +16,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
+  shared_preferences_platform_interface: ^2.4.2
 
 flutter:
   config:
@@ -24,3 +25,4 @@ flutter:
   assets:
     - assets/scenarios/flood_demo/scenario.json
     - assets/scenarios/flood_demo/features.geojson
+    - assets/map_styles/satellite.json

@@ -1,13 +1,18 @@
 {
   "id": "kherson-pankrativskyi-flood-demo",
   "schemaVersion": 1,
-  "title": "Flood demo: Kherson (simulated)",
+  "title": "Kherson flood",
   "basemapStyleUrl": "https://tiles.openfreemap.org/styles/liberty",
+  "basemapAttribution": "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors",
+  "satelliteStyleUrl": "https://saol-assets.invalid/assets/map_styles/satellite.json",
+  "satelliteAttribution": "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2023)",
+  "basemapDownloadEnabled": true,
+  "dataAttribution": "Flood extent: UNOSAT / ICEYE, CC BY-SA",
   "bounds": [
-    32.555,
-    46.595,
-    32.65,
-    46.655
+    32.45,
+    46.56,
+    32.75,
+    46.73
   ],
   "minZoom": 12,
   "maxZoom": 16,
