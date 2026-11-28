@@ -6,10 +6,12 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:maplibre/maplibre.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'flood_scenario.dart';
+import 'how_it_works.dart';
 
 enum _MapMode { map, satellite }
 
@@ -58,6 +60,9 @@ class _FloodDemoMapState extends State<FloodDemoMap>
   bool _styleLoaded = false;
   bool _styleReady = false;
   bool _fitInitialCamera = true;
+
+  /// Camera padding that frames the route in the area the overlays leave clear.
+  EdgeInsets? _routePadding;
   late final _routeBounds = LngLatBounds.fromPoints([
     for (final route in [_scenario.initial.route, _scenario.closure.route])
       for (final point in _geometry<LineString>(
@@ -71,10 +76,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
   // its own style source so each frame sends only the route, not the flood.
   static const _drawSource = 'saol-route-draw';
   static const _drawLayers = ['saol-route-draw-casing', 'saol-route-draw-line'];
-  late final _draw = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1600),
-  )..addListener(_onDrawTick);
+  late final AnimationController _draw;
   StyleController? _drawStyle;
   List<(double, double)> _drawPoints = const [];
   List<double> _drawLengths = const [];
@@ -139,6 +141,10 @@ class _FloodDemoMapState extends State<FloodDemoMap>
   @override
   void initState() {
     super.initState();
+    _draw = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..addListener(_onDrawTick);
     _style = _styleFor(_MapMode.map);
     unawaited(_checkRegions());
     final connectivity = Connectivity();
@@ -779,6 +785,39 @@ class _FloodDemoMapState extends State<FloodDemoMap>
         ),
       );
 
+  Widget _howItWorksChip(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Material(
+      color: const Color(0xE60E0E0E),
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => showHowItWorks(context),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 32),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.satellite_alt_outlined,
+                  size: 14,
+                  color: Color(0xFFF2F2F2),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'How it works',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _legend(BuildContext context) {
     final flood = widget.stage.features
         .where((f) => f.kind == 'flood')
@@ -814,7 +853,7 @@ class _FloodDemoMapState extends State<FloodDemoMap>
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    'Observed flood · ICEYE radar$when',
+                    'Observed flood · ICEYE$when',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -861,8 +900,6 @@ class _FloodDemoMapState extends State<FloodDemoMap>
     if (_attributionBottom != bottom) {
       setState(() => _attributionBottom = bottom);
     }
-    final controller = _controller;
-    if (!_fitInitialCamera || controller == null || _openingStyle) return;
     final top = safe.top + header.height + 16;
     final padding = sideBySide
         ? EdgeInsets.fromLTRB(
@@ -876,12 +913,29 @@ class _FloodDemoMapState extends State<FloodDemoMap>
         viewport.width - padding.horizontal < 60) {
       return;
     }
+    _routePadding = padding;
+    final controller = _controller;
+    if (!_fitInitialCamera || controller == null || _openingStyle) return;
     _fitInitialCamera = false;
     unawaited(
       controller.fitBounds(
         bounds: _routeBounds,
         padding: padding,
         nativeDuration: Duration.zero,
+      ),
+    );
+  }
+
+  void _showWholeRoute() {
+    final controller = _controller;
+    final padding = _routePadding;
+    if (controller == null || padding == null) return;
+    unawaited(HapticFeedback.selectionClick());
+    unawaited(
+      controller.fitBounds(
+        bounds: _routeBounds,
+        padding: padding,
+        nativeDuration: const Duration(milliseconds: 600),
       ),
     );
   }
@@ -1005,6 +1059,22 @@ class _FloodDemoMapState extends State<FloodDemoMap>
           ),
         ),
         Positioned(
+          right: safe.right + sideWidth + (sideWidth > 0 ? 24 : 12),
+          bottom: _attributionBottom + 40,
+          child: Material(
+            color: const Color(0xEB0E0E0E),
+            shape: const CircleBorder(),
+            elevation: 3,
+            shadowColor: Colors.black,
+            child: IconButton(
+              tooltip: 'Show whole route',
+              onPressed: _controller == null ? null : _showWholeRoute,
+              icon: const Icon(Icons.center_focus_strong_outlined),
+              color: const Color(0xFFF2F2F2),
+            ),
+          ),
+        ),
+        Positioned(
           left: sideWidth > 0 ? null : safe.left + 12,
           right: safe.right + sideWidth + (sideWidth > 0 ? 24 : 12),
           bottom: _attributionBottom,
@@ -1056,7 +1126,13 @@ class _FloodDemoMapState extends State<FloodDemoMap>
                         ),
                 ),
               ),
-              Align(alignment: Alignment.centerLeft, child: _legend(context)),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 6,
+                  children: [_legend(context), _howItWorksChip(context)],
+                ),
+              ),
             ],
           ),
         ),
