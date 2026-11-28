@@ -2,15 +2,23 @@
 
 Build a civilian-facing flood demo for the iPhone 16 Pro Max. Show one area, one demo refuge, and two prepared routes. Replaying a simulated bridge closure switches the route to a detour. After the map has been prepared on Wi-Fi, the app must reopen in airplane mode with the detour, hazard details, and timestamps intact.
 
-## Work split
+## Current status
 
-| Owner | Deliverables |
-| --- | --- |
-| **Hleb** | Scaffold the Flutter iOS app, own Xcode signing and the first device build, integrate MapLibre and the offline region, and implement the map screen, replay controls, and local replay state. Run the final demo on the iPhone. |
-| **Emin** | Choose the demo area and offline-compatible basemap style, prepare the scenario assets and map attribution, and check that the initial route crosses the demo bridge and the detour avoids the simulated closure. Write the demo walkthrough and supply the expected results for the acceptance checks. |
-| **Together** | Agree on the data contract and area bounds first. Once Emin's assets are ready, load them into Hleb's app and rehearse from a fresh install through a disconnected relaunch. |
+The Kherson scenario and browser preview are merged. The scenario combines an observed historical flood footprint with a simulated closure, refuge, routes, and replay times. The Flutter app already loads the scenario and saves the active stage. All six scenario tests passed after the merge. The browser preview has satellite imagery options, and the Flutter screen still uses the scrolling layout with one basemap. Native map downloads and the physical iPhone rehearsal still need verification. [Scenario sources](assets/scenarios/flood_demo/sources.md)
 
-Hleb can start with a tiny synthetic fixture while Emin prepares the actual demo assets. Hleb owns the temporary fixture. Emin owns the final files in `assets/scenarios/flood_demo/` once the contract is agreed. Emin can use a historical Copernicus flood footprint if suitable data is available, with the date and attribution visible. A synthetic footprint is enough to complete the baseline demo. [Copernicus Sentinel-1 example](https://documentation.dataspace.copernicus.eu/APIs/openEO/openeo-community-examples/python/50_thematic-notebooks/flood-mapping/flood-sar.html)
+## Next tasks for Hleb
+
+- [ ] **Build the full-screen Flutter map.** Replace the scrolling screen with an edge-to-edge map and compact overlays in the safe areas. Reuse the existing replay, status, and details components. Keep the center clear, fit the route and refuge within the unobstructed area, and check that the next action is visible at normal and larger text sizes. Follow the [mobile design rules](DESIGN.md).
+- [ ] **Add the Map and Satellite control.** Build the control and unavailable state using the existing Kherson scenario. When Emin hands over the satellite style, wire it into MapLibre. Keep the camera, active route, refuge, and hazard overlays in place when switching modes. Show attribution for the active basemap.
+- [ ] **Verify offline downloads and the iPhone build.** Check that the iOS download path can meet the provider's limits before enabling downloads. OpenFreeMap requires at most 3,000 tiles and 50 MB per download, at most four parallel requests, and an app-identifying User-Agent. Check the road map first and keep the schematic and route available when a basemap is missing. Run the acceptance checks below on the iPhone 16 Pro Max. [OpenFreeMap terms](https://openfreemap.org/tos/)
+
+## Next tasks for Emin
+
+- [ ] **Hand over the two basemaps.** Confirm the road and satellite styles or tile endpoints available through the provided infrastructure. Record the Kherson coverage, usable zoom range, attribution, and online and offline permissions for each in `sources.md`. Verify the satellite layer at the route's demo zoom in the preview. Flag any online-only imagery so Hleb can implement the offline fallback.
+- [ ] **Finish the Kherson demo handoff.** Record the expected bridge crossing and detour, how to identify the observed UNOSAT / ICEYE footprint, and which inputs are simulated. Add a short walkthrough for Map → Satellite → replay → airplane-mode relaunch using the same assets as Flutter. Update the [app setup guide](README.md) to describe the Kherson scenario.
+- [ ] **Get an example from Ady.** Agree on one sample suggested route and one detected hazard using the existing GeoJSON feature properties where possible. Record their source and timestamp and how to label the hazard as an estimate. Give Hleb the sample payload and expected display. The Kherson replay is available for the rehearsal while the AI integration is in progress.
+
+Hleb can build the layout and mode control while Emin confirms imagery access and prepares the sample data. Integrate the agreed basemaps first, then rehearse the full flow together.
 
 ## Data handoff
 
@@ -27,15 +35,10 @@ Use `start`, `refuge`, and `closure` for points, `route` for line strings, and `
 - `lib/flood_demo/flood_demo_map.dart` renders the active stage and handles offline map preparation.
 - `lib/flood_demo/flood_scenario.dart` loads and validates the bundled files, then resolves the visible features and active route. Keep this logic independent of map widgets so `test/` can check parsing and route selection directly.
 
-## Implementation order
-
-1. **Prove iOS and offline tiles first.** From `app/`, scaffold with `flutter create --project-name saol --platforms=ios .`. Use the `maplibre` Dart package and commit the resulting dependency lockfile. Once Emin provides the style and bounds, use MapLibre's `OfflineManager` to download one bounded region at a small zoom range. Show when the download is complete and give the user a retry action if it fails. Before building the full UI, verify the same style renders after force-closing and reopening on the iPhone in airplane mode with Wi-Fi off. [Flutter iOS setup](https://docs.flutter.dev/platform-integration/ios/setup) · [MapLibre offline regions](https://maplibre.org/flutter-maplibre/docs/offline/)
-2. **Build the flood flow.** Load the scenario from Flutter assets and render the refuge, hazards, and active route. Label the screen **Flood demo** and make source and time available when a feature is selected. **Replay flood update** activates the closure and the prepared detour together. Store the active stage locally and restore it on launch. **Reset demo** restores the initial stage and keeps the downloaded map.
-3. **Handle offline entry.** Show whether the map area has been downloaded. If someone launches offline before setup, explain that a connection is needed to download the basemap and keep the bundled refuge and route summary readable. Keep the displayed scenario update time fixed across relaunches. The app uses the labeled scenario start point for the baseline.
-4. **Rehearse and hand off.** Run `flutter analyze` and the targeted scenario tests. Install a release build on the iPhone and run the acceptance checks with the phone disconnected from the Mac. Emin adds the final demo sequence and the inputs needed to reproduce it to this plan.
-
 ## Acceptance checks
 
+- [ ] The map fills the iPhone screen. Controls stay in the safe areas, leave the map center clear, and keep the primary action visible without scrolling the main screen.
+- [ ] Switching between Map and Satellite preserves the camera, route, refuge, and hazard overlays. The active basemap has visible attribution. If Satellite is unavailable, the road map or schematic stays usable.
 - [ ] A fresh install can download the demo area on Wi-Fi. The map has attribution and shows the initial route, demo refuge, and scenario start point.
 - [ ] Replaying the update visibly marks the simulated closure, selects the detour, and shows the correct feature source and time.
 - [ ] With airplane mode on and Wi-Fi off, force-close and relaunch. The basemap still draws across the supported area and zoom range. The detour, refuge, and update time match the last loaded stage.
