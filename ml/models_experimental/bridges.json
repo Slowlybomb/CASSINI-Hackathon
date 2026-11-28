@@ -1,0 +1,47 @@
+{
+  "task": "bridges",
+  "type": "classification",
+  "classes": [
+    "bridge_intact",
+    "bridge_destroyed"
+  ],
+  "input": "RGB 8-bit 0.5 m chip ~128 m centred on a bridge",
+  "tile_size": 224,
+  "normalize": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "note": "RGB/255 then (x-mean)/std"
+  },
+  "output": "scores per class (argmax = class)",
+  "architecture": "ResNet-18 classifier (ImageNet pretrained)",
+  "train_tiles": 924,
+  "val_tiles": 102,
+  "test_tiles": 17,
+  "best_val_mean_iou": 0.979,
+  "test_on_unseen_real_events": {
+    "bridge_intact": {
+      "iou": 0.294,
+      "f1": 0.455,
+      "precision": 0.294,
+      "recall": 1.0,
+      "pixels_or_samples": 5
+    },
+    "bridge_destroyed": {
+      "iou": 0.0,
+      "f1": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "pixels_or_samples": 12
+    }
+  },
+  "training_minutes": 8.6,
+  "credits": "Contains modified Copernicus Sentinel data; labels UNOSAT / Copernicus EMS; Maxar Open Data (CC BY-NC 4.0, non-commercial); (c) OpenStreetMap contributors"
+}

@@ -1,0 +1,23 @@
+{
+  "task": "water_s2_v2",
+  "type": "segmentation",
+  "classes": [
+    "land",
+    "water"
+  ],
+  "channels": 8,
+  "input": "Sentinel-2 6-band reflectance GeoTIFF (B02,B03,B04,B08,B11,B12; 0-1 or 0-10000). The script builds 8 channels: bands/0.3 (clipped 0-2), MNDWI, NDWI",
+  "water_threshold": 0.6,
+  "tta": "average of 4 flips",
+  "trained_on": "Kakhovka 2023 (UNOSAT), Slovenia 2023 + Greece 2026 (Copernicus EMS); val Croatia 2024",
+  "test_flood_change_emilia_romagna_2023": {
+    "f1": 0.601,
+    "precision": 0.848,
+    "recall": 0.465
+  },
+  "v1_for_comparison": {
+    "f1": 0.65
+  },
+  "training_minutes": 13.1,
+  "credits": "Contains modified Copernicus Sentinel data; labels UNOSAT / Copernicus EMS"
+}
