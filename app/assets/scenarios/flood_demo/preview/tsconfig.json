@@ -1,0 +1,18 @@
+{
+  // Compiles src/preview.ts to dist/preview.js, which index.html loads.
+  // MapLibre itself is loaded from the CDN; the npm package only provides types
+  // (including the global `maplibregl`).
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["maplibre-gl", "geojson"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}

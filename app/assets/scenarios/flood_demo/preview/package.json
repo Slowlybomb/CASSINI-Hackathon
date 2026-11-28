@@ -1,0 +1,13 @@
+{
+  "name": "flood-demo-preview",
+  "private": true,
+  "description": "Browser preview of the flood demo scenario. Not part of the Flutter app.",
+  "scripts": {
+    "build": "python3 scripts/build_preview_data.py && tsc",
+    "watch": "tsc --watch"
+  },
+  "devDependencies": {
+    "maplibre-gl": "4.7.1",
+    "typescript": "^5.6.0"
+  }
+}
