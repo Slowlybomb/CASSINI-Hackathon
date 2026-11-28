@@ -18,6 +18,7 @@ import { DetailsPanel } from './panels/DetailsPanel';
 import { DrawingBar } from './panels/DrawingBar';
 import { KeyPrompt } from './panels/KeyPrompt';
 import { AlertDialog } from './alerts/AlertDialog';
+import { CallDialog } from './alerts/CallDialog';
 import { messageAbout } from './alerts/alertMessage';
 import { SituationPanel } from './panels/SituationPanel';
 import { TopBar } from './panels/TopBar';
@@ -108,6 +109,13 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   const [draft, setDraft] = useState<Draft | null>(null);
   const [situationOpen, setSituationOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
+  const [callOpen, setCallOpen] = useState(false);
+  // Both dialogs start from a message about the selected incident or refuge.
+  const selectedMessage = messageAbout(
+    selection?.type === 'incident' ? server.incidents.find((i) => i.id === selection.id) ?? null
+      : selection?.type === 'refuge' ? server.refuges.find((r) => r.id === selection.id) ?? null
+        : null,
+  );
   const [publishingReplay, setPublishingReplay] = useState(false);
 
   const focusScenario = () => setFocus({ type: 'area', bounds: REGION.bounds });
@@ -219,6 +227,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         onAddIncident={(shape: Shape) => startDraft({ kind: 'incident', shape, points: [], done: false })}
         onUnlock={server.openKeyPrompt}
         onSendAlert={() => setAlertOpen(true)}
+        onRingPhones={() => setCallOpen(true)}
         onConfirmProposal={(id) => void server.updateIncident(id, { status: 'active' })}
         onDismissProposal={(id) => { setSelection(null); void server.deleteIncident(id); }}
       />
@@ -249,14 +258,13 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         <AlertDialog
           // Re-open when the key is entered, so the contacts load with it.
           key={String(server.locked)}
-          initialMessage={messageAbout(
-            selection?.type === 'incident' ? server.incidents.find((i) => i.id === selection.id) ?? null
-              : selection?.type === 'refuge' ? server.refuges.find((r) => r.id === selection.id) ?? null
-                : null,
-          )}
+          initialMessage={selectedMessage}
           onNeedKey={server.openKeyPrompt}
           onClose={() => setAlertOpen(false)}
         />
+      )}
+      {callOpen && (
+        <CallDialog initialMessage={selectedMessage} onNeedKey={server.openKeyPrompt} onClose={() => setCallOpen(false)} />
       )}
       {server.keyPromptOpen && <KeyPrompt onSubmit={server.enterKey} onCancel={server.closeKeyPrompt} />}
       <CreditLine basemap={basemap?.attribution} data={[...floodCredits].join(' · ')} terrain={terrain} />

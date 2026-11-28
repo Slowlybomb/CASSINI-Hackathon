@@ -47,6 +47,8 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
   if (!khersonDemoEnabled && store.khersonReplay().stage !== 'off') store.setKhersonStage('off');
   const demo = khersonDemoEnabled || store.khersonReplay().revision > 0 ? loadKhersonDemo() : null;
   const streams = new Set<ServerResponse>();
+  /** Streams opened by dashboards (`/events?client=dashboard`): not counted as phones. */
+  const dashboards = new Set<ServerResponse>();
   store.onChange = (revision) => {
     for (const response of streams) response.write(`event: change\ndata: ${JSON.stringify({ revision })}\n\n`);
   };
@@ -156,7 +158,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       if (message.length > MAX_SMS_LENGTH) throw new InvalidInput(`message must be at most ${MAX_SMS_LENGTH} characters`);
       const call = { id: randomUUID(), message, at: new Date().toISOString(), simulated: true };
       for (const response of streams) response.write(`event: call\ndata: ${JSON.stringify(call)}\n\n`);
-      return ok({ id: call.id, phones: streams.size });
+      return ok({ id: call.id, phones: streams.size - dashboards.size });
     }],
 
     // Live notifications (server-sent events): "change" with the new revision,
@@ -192,7 +194,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
     try {
       const params = (route[1].exec(path) ?? []).slice(1);
       const reply = await route[2](request, url, params);
-      if ('stream' in reply) return openStream(request, response);
+      if ('stream' in reply) return openStream(request, response, url.searchParams.get('client') === 'dashboard');
       if (path === '/updates' || path === '/estimates') response.setHeader('Cache-Control', 'no-store');
       send(response, reply.status, reply.body);
     } catch (error) {
@@ -203,7 +205,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
     }
   });
 
-  function openStream(request: IncomingMessage, response: ServerResponse): void {
+  function openStream(request: IncomingMessage, response: ServerResponse, dashboard: boolean): void {
     response.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -211,16 +213,19 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
     });
     response.write(`event: hello\ndata: ${JSON.stringify({ revision: store.revision() })}\n\n`);
     streams.add(response);
+    if (dashboard) dashboards.add(response);
     const heartbeat = setInterval(() => response.write(': keep-alive\n\n'), HEARTBEAT_MS);
     request.on('close', () => {
       clearInterval(heartbeat);
       streams.delete(response);
+      dashboards.delete(response);
     });
   }
 
   server.on('close', () => {
     for (const response of streams) response.end();
     streams.clear();
+    dashboards.clear();
   });
 
   return server;

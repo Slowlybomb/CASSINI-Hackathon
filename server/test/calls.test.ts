@@ -59,6 +59,9 @@ describe('simulated calls', () => {
   it('ring every phone listening to /events', async () => {
     const events = await fetch(`${base}/events`);
     const received = readEvents(events.body!, 2);
+    // A dashboard listening too is not counted as a phone.
+    const dashboard = new AbortController();
+    void fetch(`${base}/events?client=dashboard`, { signal: dashboard.signal }).catch(() => {});
     // Wait until the stream is registered: its hello event has been written.
     await new Promise((done) => setTimeout(done, 50));
 
@@ -66,6 +69,7 @@ describe('simulated calls', () => {
     assert.equal(response.status, 200);
     const reply = (await response.json()) as { id: string; phones: number };
     assert.equal(reply.phones, 1);
+    dashboard.abort();
 
     const [hello, call] = await received;
     assert.equal(hello.event, 'hello');

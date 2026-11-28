@@ -1,11 +1,10 @@
-// Send an SMS to chosen contacts, or ring the SAOL app on connected phones
-// (a simulated call), through the SAOL server.
+// Send an SMS to chosen contacts, through the SAOL server.
+// Simulated calls to the app have their own dialog, CallDialog.
 
 import { useEffect, useState } from 'react';
 import {
   KeyRequiredError,
   listAlertContacts,
-  ringPhones,
   sendAlert,
   type AlertContact,
   type AlertResult,
@@ -28,7 +27,6 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<AlertResult[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [rang, setRang] = useState<number | null>(null);
   const limit = SMS_LIMIT;
 
   useEffect(() => {
@@ -47,19 +45,6 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
     setError(null);
     try {
       setResults(await sendAlert([...chosen], message.trim()));
-    } catch (e) {
-      if (e instanceof KeyRequiredError) onNeedKey();
-      else setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const ring = async () => {
-    setSending(true);
-    setError(null);
-    try {
-      setRang(await ringPhones(message.trim()));
     } catch (e) {
       if (e instanceof KeyRequiredError) onNeedKey();
       else setError(e instanceof Error ? e.message : String(e));
@@ -89,7 +74,7 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
 
         {load.state === 'loading' && <p className="muted small">Loading contacts…</p>}
         {load.state === 'off' && (
-          <p className="muted small">SMS isn’t set up on the server. Add the Vonage settings to server/.env and restart it.</p>
+          <p className="muted small">SMS isn’t set up on the server. Add the Vonage settings to server/.env and restart it. To ring the SAOL app instead, use Ring phones.</p>
         )}
         {load.state === 'locked' && (
           <p className="muted small">
@@ -99,9 +84,9 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
         )}
         {load.state === 'error' && <p className="alert-text small">{load.message}</p>}
 
-        {(load.state === 'ready' || load.state === 'off') && !results && rang === null && (
+        {load.state === 'ready' && !results && (
           <>
-            {load.state === 'ready' && <fieldset className="alert-recipients">
+            <fieldset className="alert-recipients">
               <legend className="muted small">To</legend>
               {load.contacts.map((contact) => (
                 <label key={contact.id} className="checkbox-row">
@@ -110,7 +95,7 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
                   <span className="muted small">{contact.number}</span>
                 </label>
               ))}
-            </fieldset>}
+            </fieldset>
 
 
             <label className="alert-message">
@@ -120,48 +105,19 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
             </label>
 
             {error && <p className="alert-text small">{error}</p>}
-            {load.state === 'ready' && (
-              <p className="muted small">
-                Sent through {load.provider}. Messages cost money, and a free trial only reaches verified numbers.
-              </p>
-            )}
             <p className="muted small">
-              Ring app phones plays a simulated call on every phone with the SAOL app open and connected. It is free and shows the message when answered.
+              Sent through {load.provider}. Messages cost money, and a free trial only reaches verified numbers.
             </p>
 
             <div className="form-actions">
-              {load.state === 'ready' && (
-                <button
-                  type="submit"
-                  className="button-primary"
-                  disabled={sending || chosen.size === 0 || !message.trim() || message.length > limit}
-                >
-                  {sending ? 'Sending…' : `Send SMS (${chosen.size})`}
-                </button>
-              )}
               <button
-                type="button"
-                className={load.state === 'ready' ? 'button-quiet' : 'button-primary'}
-                disabled={sending || message.length > limit}
-                onClick={() => void ring()}
+                type="submit"
+                className="button-primary"
+                disabled={sending || chosen.size === 0 || !message.trim() || message.length > limit}
               >
-                Ring app phones
+                {sending ? 'Sending…' : `Send SMS (${chosen.size})`}
               </button>
               <button type="button" className="button-quiet" onClick={onClose}>Cancel</button>
-            </div>
-          </>
-        )}
-
-        {rang !== null && (
-          <>
-            <p className="small">
-              {rang === 0
-                ? 'No phone with the SAOL app is connected right now.'
-                : `Ringing ${rang} ${rang === 1 ? 'phone' : 'phones'} (simulated call).`}
-            </p>
-            <div className="form-actions">
-              <button type="button" className="button-primary" onClick={onClose}>Done</button>
-              <button type="button" className="button-quiet" onClick={() => setRang(null)}>Back</button>
             </div>
           </>
         )}

@@ -35,6 +35,7 @@ interface Props {
   onAddIncident(shape: Shape): void;
   onUnlock(): void;
   onSendAlert(): void;
+  onRingPhones(): void;
   onConfirmProposal(id: string): void;
   onDismissProposal(id: string): void;
 }
@@ -84,6 +85,10 @@ export function SituationPanel(props: Props) {
       <p className="lock-row">
         <span className="muted small">SMS to the team</span>
         <button className="button-quiet button-small-inline" disabled={connection !== 'online'} onClick={props.onSendAlert}>Send alert</button>
+      </p>
+      <p className="lock-row">
+        <span className="muted small">Simulated call to app phones</span>
+        <button className="button-quiet button-small-inline" disabled={connection !== 'online'} onClick={props.onRingPhones}>Ring phones</button>
       </p>
       {connection === 'online' && props.locked && (
         <p className="lock-row">

@@ -170,11 +170,11 @@ SMS needs the mobile phone network. It suits alerting known responders while the
 
 ## Simulated calls
 
-The dashboard's **Ring app phones** button rings the SAOL app on every phone listening to `GET /events`. The phone network isn't used, and the call costs nothing. The app shows a full-screen incoming call and loops a ring tone (`app/assets/sounds/ringtone.wav`) until the call is answered or declined. Answer plays the pre-made attention message (`app/assets/sounds/attention.m4a`) once and shows the typed message. A phone only rings while the app is open and connected to this server.
+The dashboard's **Ring phones** button rings the SAOL app on every phone listening to `GET /events`. The phone network isn't used, and the call costs nothing. The app shows a full-screen incoming call and loops a ring tone (`app/assets/sounds/ringtone.wav`) until the call is answered or declined. Answer plays the pre-made attention message (`app/assets/sounds/attention.m4a`) once and shows the typed message. A phone only rings while the app is open and connected to this server.
 
 | Method and path | Does |
 | --- | --- |
-| `POST /calls` | `{ "message": "…" }` (optional, at most 320 characters) → `{ "id", "phones" }`, where `phones` is how many apps were listening. Needs the authority key. |
+| `POST /calls` | `{ "message": "…" }` (optional, at most 320 characters) → `{ "id", "phones" }`, where `phones` is how many apps were listening (dashboards, which connect with `/events?client=dashboard`, aren't counted). Needs the authority key. |
 
 Each listening app receives `event: call` with `data: { "id", "message", "at", "simulated": true }`.
 
