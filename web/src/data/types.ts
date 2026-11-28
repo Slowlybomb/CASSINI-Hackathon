@@ -84,17 +84,3 @@ export interface Scenario {
 /** Provenance shown on each feature, as in the phone app. */
 export type Provenance = 'Observed' | 'Simulated' | 'Estimate';
 
-/** A water-level reading from a field station. */
-export interface FieldReport {
-  id: string;
-  stationId: string;
-  stationLabel: string;
-  position: [number, number];  // [longitude, latitude]
-  at: Date;
-  waterLevelCm: number;        // above the station's normal level
-  trend: 'rising' | 'steady' | 'falling';
-  threshold?: string;          // set while the reading is at or above the alert level
-  alertRaised?: boolean;       // true on the first reading that reaches the alert level
-  delivery: string;            // how the report reached the backend
-  simulated: boolean;
-}

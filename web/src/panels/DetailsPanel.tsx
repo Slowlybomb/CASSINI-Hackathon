@@ -1,4 +1,4 @@
-// One details panel at a time: a feed hazard, a field station, a refuge or an
+// One details panel at a time: a hazard, a refuge or an
 // incident, or the form for a new refuge or incident that's ready to save.
 
 import type { ReactNode } from 'react';
@@ -34,9 +34,6 @@ export function DetailsPanel({ situation, selection, draft, server, onClose, onD
   switch (selection.type) {
     case 'feature':
       content = <FeatureDetails situation={situation} id={selection.id} />;
-      break;
-    case 'station':
-      content = <StationDetails situation={situation} id={selection.id} />;
       break;
     case 'refuge': {
       const refuge = server.refuges.find((r) => r.id === selection.id);
@@ -152,29 +149,3 @@ function FeatureDetails({ situation, id }: { situation: Situation; id: string })
   );
 }
 
-function StationDetails({ situation, id }: { situation: Situation; id: string }) {
-  const readings = situation.reports.filter((r) => r.stationId === id);
-  const latest = readings[0];
-  if (!latest) return <p className="muted">No readings from this station yet.</p>;
-  return (
-    <>
-      <p className="muted small">Field station · water level</p>
-      <h3>{latest.stationLabel} {latest.simulated && <span className="chip chip-simulated">Simulated</span>}</h3>
-      <dl>
-        <dt>Latest</dt>
-        <dd>
-          {latest.waterLevelCm} cm above normal at {formatUtc(latest.at)}
-          {latest.threshold && <span className="alert-text"> · {latest.threshold}</span>}
-        </dd>
-        <dt>Delivery</dt>
-        <dd>{latest.delivery}</dd>
-        <dt>Readings</dt>
-        <dd>
-          <ol className="readings">
-            {readings.slice(0, 12).map((r) => <li key={r.id}>{formatUtc(r.at)}: {r.waterLevelCm} cm</li>)}
-          </ol>
-        </dd>
-      </dl>
-    </>
-  );
-}

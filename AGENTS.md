@@ -11,6 +11,7 @@ This guidance applies across the repository.
 - [web/](web/) is the emergency management dashboard for authorities (React, TypeScript, Vite, MapLibre). It reads the scenario files from `app/assets/` and never copies them. Run `npm test` and `npm run build` from `web/` for dashboard changes.
 - [ml/](ml/) holds the Earth observation hazard models (ONNX) and the Copernicus data pipeline. Run models with `python ml/predict.py`, and record test scores in `ml/README.md` and each model's `.json` card.
 - [server/](server/) is the SAOL API and SQLite database for refuges and incidents, used by the dashboard and the phone app. It runs TypeScript directly on Node.js 24 or later. Run `npm test` and `npm run typecheck` from `server/` for server changes, and update its README when the API changes.
+- [floods/](floods/) fetches the observed Kakhovka flood extent from UNOSAT and loads it into the server (`python floods/fetch.py`). Python dependencies are in the root `requirements.txt`.
 
 ## Development rules
 

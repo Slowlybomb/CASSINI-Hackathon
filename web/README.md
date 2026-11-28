@@ -1,6 +1,6 @@
 # SAOL situation dashboard
 
-A web dashboard for authorities to follow a disaster: where the hazards are, what field stations report, and which evacuation route is issued. It is the **Emergency management dashboard** in the [system architecture](../README.md#system-architecture). It starts with the Kherson flood scenario that the [phone app](../app/README.md) also uses.
+A web dashboard for authorities to follow a disaster: where the hazards are, which incidents and refuges are active, and alerts to the team. It is the **Emergency management dashboard** in the [system architecture](../README.md#system-architecture). It covers the Kakhovka dam breach of June 2023, along the Dnipro from the Zaporizhzhia nuclear power plant to the Black Sea.
 
 ## Run it
 
@@ -14,7 +14,7 @@ cd web && npm install && npm run dev   # dashboard on http://localhost:5173
 The dashboard calls `/api` on its own address, and Vite forwards those requests to the server. To use a server on another machine, set `SAOL_API=http://<address>:8787` before `npm run dev`.
 
 ```sh
-npm test           # data, feed, drafts and API conversion tests
+npm test           # data, estimates, drafts and API conversion tests
 npm run build      # type check and production build
 npm run present    # build, then serve the production dashboard on port 4173
 npm run tunnel     # public address via ngrok (see Presenting over ngrok)
@@ -22,16 +22,15 @@ npm run tunnel     # public address via ngrok (see Presenting over ngrok)
 
 ## What it shows
 
-The dashboard opens on an interactive satellite globe centered on Kherson. Drag to rotate the globe. Select the **Kherson flood** map pin or the matching camera button to fly into the affected area, and use **Globe** to zoom back out. Switch between **Map** and **Satellite** without moving the camera. The basemaps need an internet connection.
+The dashboard opens on an interactive satellite globe centered on the lower Dnipro. Drag to rotate the globe. Select the **Kakhovka dam breach** map pin or the matching camera button to fly into the affected area, from the nuclear power plant to the sea, and use **Globe** to zoom back out. Switch between **Map** and **Satellite** without moving the camera. The basemaps need an internet connection.
 
-The simulated field feed runs on the incident's own timeline (7 June 2023, one incident minute per second). The bundled flood keeps its observation time on that timeline. Published flood areas appear alongside it in the live view, with their own observation times and sources. Refuges and incidents always show the latest server state, including when you look back at the simulated timeline.
+The flood area comes from the SAOL server, loaded by the [flood fetcher](../floods/README.md) from UNOSAT's observation of 7 June 2023. Nothing about the flood is built into the dashboard. The incident clock runs on the event's own timeline (7 June 2023, one incident minute per second); looking back with the history slider shows the flood once it was observed. Refuges and incidents always show the latest server state.
 
 | Area | Contents |
 | --- | --- |
-| **Map** | The observed flood footprint, incidents (coloured by severity), refuges, and field stations with their latest reading. Switch between **Map** and **Satellite**. |
-| **Top bar** | **LIVE** and the incident clock, and a history slider for the simulated feed. **Back to live** returns to the present. |
+| **Map** | The observed flood footprint, AI estimates, incidents (coloured by severity) and refuges. Switch between **Map** and **Satellite**. |
+| **Top bar** | The incident clock and a history slider. **Back to live** returns to the present. |
 | **Left panel** | Server connection, hazards, incidents (most severe first; resolved ones folded away) and refuges. |
-| **Field reports** (right) | A slim tab by default. Open it for the latest reading per station. A station passing its alert level also raises a short alert at the top. |
 
 Times are in UTC.
 
@@ -83,10 +82,8 @@ On the free plan, ngrok allows about 1 GB of traffic a month. Map tiles load dir
 
 | Data | Source | Status |
 | --- | --- | --- |
-| Bundled flood | `app/assets/scenarios/flood_demo/`, read in place | Observed by UNOSAT / ICEYE on 7 June 2023. |
-| Published flood areas | The [SAOL server](../server/README.md) | Shown in the live dashboard and shared with phones. An imported copy of the bundled survey takes its place in the live view. |
+| Flood area | The [SAOL server](../server/README.md), loaded by [`floods/fetch.py`](../floods/README.md) | Observed by UNOSAT / ICEYE on 7 June 2023, from the dam to the sea. Shared with phones. |
 | Incidents and refuges | The [SAOL server](../server/README.md) | Entered by authorities; shared with phones |
-| Field reports | [`src/feed/stations.ts`](src/feed/stations.ts): three stations reporting every 10 incident minutes | **Simulated.** Delivery shows as "Simulated satellite relay" until Kinéis delivery is verified. |
 | AI estimates | Revisioned SAOL API and optional `data/estimates/*.geojson` | Live published results and optional historical replay files. [Publish a model estimate](../ml/README.md#publish-an-estimate-to-saol) |
 | Basemaps | The scenario's `basemapStyleUrl` and `satelliteStyleUrl` | As recorded in sources.md. |
 
@@ -98,10 +95,10 @@ src/
   api/       SAOL server client: records, requests, live updates
   data/      scenario parsing and validation, event model, formatting
   editing/   drafts: refuges being placed and incidents being drawn
-  feed/      event sources (observed hazards, simulated stations, estimates) and the live clock
+  feed/      AI estimate files and the incident clock
   incidents/ the incident form
   map/       MapLibre map, layers, markers, basemaps and worker setup
-  panels/    top bar, situation panel, field reports, drawing bar, alerts, details
+  panels/    top bar, situation panel, drawing bar, alerts, details
   refuges/   the refuge form
   theme/     visual tokens and layout, adapted from app/DESIGN.md
 test/        Vitest specs

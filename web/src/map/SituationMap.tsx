@@ -13,16 +13,16 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './worker';
 import type { Incident, Position, Refuge } from '../api/types';
 import type { Situation } from '../data/sources';
-import type { FieldReport, Scenario } from '../data/types';
+import type { Scenario } from '../data/types';
+import { REGION } from '../data/region';
 import { isDrawing, type Draft } from '../editing/draft';
 import { BLANK_STYLE, type Basemap } from './basemaps';
 import { boundsOf } from './geometry';
 import { addLayers, CLICKABLE_LAYERS, draftData, incidentData, situationData, type LayerData, type SourceId } from './layers';
-import { draftMarker, featureMarker, incidentMarker, refugeMarker, stationMarker } from './markers';
+import { draftMarker, featureMarker, incidentMarker, refugeMarker } from './markers';
 
 export type Selection =
   | { type: 'feature'; id: string }
-  | { type: 'station'; id: string }
   | { type: 'refuge'; id: string }
   | { type: 'incident'; id: string };
 
@@ -38,7 +38,6 @@ interface Props {
   basemap: Basemap | null;
   selection: Selection | null;
   focus: FocusRequest | null;
-  reportsOpen: boolean;
   onFocusScenario(): void;
   onSelect(selection: Selection | null): void;
   onMapClick(position: Position): void;
@@ -51,11 +50,11 @@ interface Props {
 const CHIP_MIN_ZOOM = 13;
 const SCENARIO_PIN_MAX_ZOOM = 5;
 
-function cameraPadding(element: HTMLElement, reportsOpen: boolean) {
+function cameraPadding(element: HTMLElement) {
   // The compact layout shows one dismissible panel, with the camera centered underneath.
   if (element.clientWidth <= 760) return { top: 118, bottom: 76, left: 20, right: 20 };
   const panel = Math.min(320, Math.floor(element.clientWidth * 0.32)) + 32;
-  return { top: 88, bottom: 76, left: panel, right: reportsOpen ? panel : 72 };
+  return { top: 88, bottom: 76, left: panel, right: 72 };
 }
 
 export function SituationMap(props: Props) {
@@ -82,14 +81,14 @@ export function SituationMap(props: Props) {
   useEffect(() => {
     const element = container.current;
     if (!element) return;
-    const [west, south, east, north] = scenario.manifest.bounds;
+    const [west, south, east, north] = REGION.bounds;
     const location: Position = [(west + east) / 2, (south + north) / 2];
     const globeCamera = () => ({
       center: location,
       zoom: Math.log2(Math.min(element.clientHeight, element.clientWidth) / 300),
       pitch: 0,
       bearing: 0,
-      padding: cameraPadding(element, live.current.reportsOpen),
+      padding: cameraPadding(element),
     });
     const instance = new MapLibreMap({
       container: element,
@@ -111,7 +110,7 @@ export function SituationMap(props: Props) {
     const pin = document.createElement('button');
     pin.type = 'button';
     pin.className = 'globe-pin';
-    pin.textContent = scenario.manifest.title;
+    pin.textContent = REGION.name;
     pin.addEventListener('click', (event) => {
       event.stopPropagation();
       if (!isDrawing(live.current.draft)) live.current.onFocusScenario();
@@ -221,12 +220,6 @@ export function SituationMap(props: Props) {
       add(featureMarker(feature, isSelected('feature', feature.id)), feature.geometry.coordinates as Position, { type: 'feature', id: feature.id });
     }
 
-    // One marker per field station, showing its latest reading.
-    const latest = new Map<string, FieldReport>();
-    for (const report of situation.reports) if (!latest.has(report.stationId)) latest.set(report.stationId, report);
-    for (const report of latest.values()) {
-      add(stationMarker(report, isSelected('station', report.stationId)), report.position, { type: 'station', id: report.stationId });
-    }
 
     // Refuges and point incidents from the server: draggable to move them.
     for (const refuge of refuges) {
@@ -259,7 +252,7 @@ export function SituationMap(props: Props) {
     }
     const [west, south, east, north] = focus.bounds;
     map.current.fitBounds([[west, south], [east, north]], {
-      padding: cameraPadding(container.current, live.current.reportsOpen),
+      padding: cameraPadding(container.current),
       absolutePadding: true,
       maxZoom: 15,
       duration: 1100,
@@ -284,10 +277,6 @@ export function focusBounds(
       const feature = situation.features.find((f) => f.id === selection.id);
       if (!feature) return null;
       return feature.geometry.type === 'Point' ? around(feature.geometry.coordinates as Position) : boundsOf(feature.geometry);
-    }
-    case 'station': {
-      const report = situation.reports.find((r) => r.stationId === selection.id);
-      return report ? around(report.position) : null;
     }
     case 'refuge': {
       const refuge = refuges.find((r) => r.id === selection.id);
