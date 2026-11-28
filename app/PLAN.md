@@ -4,7 +4,7 @@ Build the civilian iPhone app for the iPhone 16 Pro Max. It shows refuges and in
 
 ## Current status
 
-The app no longer bundles simulated data, and it needs no setup: it finds the SAOL server on the local network with Bonjour (`_saol._tcp`) and follows it to a new address if the laptop changes network. It syncs refuges, incidents, and flood areas: `GET /api/v1/updates?since=N` for changes since the last revision it saw, and `GET /api/v1/events` for instant notice of changes while online, with a 30-second poll as a fallback. Everything it receives is validated and saved on the phone, so an offline relaunch shows the last known data. A hidden long-press on the region name, or `--dart-define=SAOL_SERVER_URL=…`, sets the address by hand when Bonjour is blocked. Discovery and the observed flood from the server were checked on the simulator with no address given. Checked on the iPhone 17 Pro Max simulator against the real server over the local network: the first sync, an incident added on the server reaching the phone within seconds with a banner and pulsing marker, and a refuge status change.
+The app finds the SAOL server on the local network with Bonjour (`_saol._tcp`) and follows it to a new address if the laptop changes network. It syncs refuges, incidents, and flood areas: `GET /api/v1/updates?since=N` for changes since the last revision it saw, and `GET /api/v1/events` for instant notice of changes while online, with a 30-second poll as a fallback. Everything it receives is validated and saved on the phone, so an offline relaunch shows the last known data. Developers can set an address at build time with `--dart-define=SAOL_SERVER_URL=…` when Bonjour is blocked. Discovery and the observed flood from the server were checked on the simulator with no address given. Checked on the iPhone 17 Pro Max simulator against the real server over the local network: the first sync, an incident added on the server reaching the phone within seconds with a banner and pulsing marker, and a refuge status change.
 
 The map keeps its earlier features: Map and Satellite basemaps that both download for offline use, the request handler in `ios/Runner/MapNetworkProtocol.swift` that sets an app User-Agent and runs at most four map requests at once, the compact monochrome overlays, the offline badge, the details cards, **How it works**, the recenter button, and the app icon. Airplane-mode checks on a physical iPhone are still pending. [Basemap sources](assets/config/sources.md)
 
@@ -35,7 +35,7 @@ The map keeps its earlier features: Map and Satellite basemaps that both downloa
 - `lib/data/sync_controller.dart` keeps that copy in step with the server, finds and remembers the server address, and announces new changes.
 - `lib/hazard_map/hazard_map_screen.dart` owns the panels, the new-update banner, and connectivity.
 - `lib/hazard_map/hazard_map.dart` draws the features with MapLibre and manages offline basemaps.
-- `lib/hazard_map/feature_details.dart`, `recent_changes.dart`, `server_sheet.dart`, and `how_it_works.dart` are the sheets and panel rows. Update the statuses in **How it works** when a link in the system is verified.
+- `lib/hazard_map/feature_details.dart`, `recent_changes.dart`, and `how_it_works.dart` are the sheets and panel rows. Update the statuses in **How it works** when a link in the system is verified.
 - `ios/Runner/MapNetworkProtocol.swift` handles every MapLibre request: it serves bundled styles, sets the User-Agent, and limits parallel requests.
 - `test/data/` tests parsing, saving, and syncing against a fake server shaped like the real one.
 
@@ -47,7 +47,7 @@ The Kherson flood scenario in `assets/scenarios/flood_demo/` is kept for the bro
 - [ ] On first launch on the same Wi-Fi as the server, the app connects with no setup. Refuges, incidents, and flood areas appear and the camera frames them.
 - [ ] Adding, changing, resolving, and deleting a refuge or incident in the dashboard shows on the phone within a few seconds while online, with the banner for new changes.
 - [ ] Switching between Map and Satellite keeps the camera and every marker. The active basemap has visible attribution. If Satellite is unavailable, the road map or plain background stays usable.
-- [ ] A fresh install can download both basemaps on Wi-Fi.
+- [ ] A fresh install automatically downloads both basemaps on Wi-Fi and reports when they are ready.
 - [ ] With airplane mode on and Wi-Fi off, force-close and relaunch. The basemaps still draw, the last refuges and incidents are shown, and the header says **Offline** with the time of the last data.
 - [ ] Back online, the app catches up with changes made while it was offline, including deletions.
 - [ ] An offline launch without saved data or maps explains what is missing and stays usable.

@@ -86,7 +86,7 @@ export function SituationMap(props: Props) {
     const location: Position = [(west + east) / 2, (south + north) / 2];
     const globeCamera = () => ({
       center: location,
-      zoom: Math.log2(Math.min(element.clientHeight, element.clientWidth) / 330),
+      zoom: Math.log2(Math.min(element.clientHeight, element.clientWidth) / 300),
       pitch: 0,
       bearing: 0,
       padding: cameraPadding(element, live.current.reportsOpen),

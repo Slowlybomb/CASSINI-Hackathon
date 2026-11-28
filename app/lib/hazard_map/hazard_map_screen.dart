@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../data/geo.dart';
 import '../data/local_store.dart';
 import '../data/map_feature.dart';
 import '../data/region_config.dart';
@@ -15,7 +16,6 @@ import 'feature_details.dart';
 import 'hazard_map.dart';
 import 'how_it_works.dart';
 import 'recent_changes.dart';
-import 'server_sheet.dart';
 
 /// The app's main screen: refuges and incidents from the SAOL server on an
 /// offline-capable map.
@@ -33,11 +33,20 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
   StreamSubscription<Arrival>? _arrivals;
   StreamSubscription<List<ConnectivityResult>>? _connectivity;
   bool _online = true;
+  bool _onWifi = false;
 
   /// Features to draw, rebuilt only when the data changes so the map does
   /// not redraw every layer on each frame.
   LocalSnapshot? _drawn;
   List<MapFeature> _visible = const [];
+
+  /// [_visible] plus the user's position, for drawing.
+  List<MapFeature> _drawnFeatures = const [];
+
+  /// The user's position. Simulated from the region settings until the app
+  /// uses GPS.
+  MapFeature? _location;
+  _Safety? _safety;
 
   Arrival? _banner;
   Set<String> _highlighted = const {};
@@ -53,20 +62,45 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     );
     final connectivity = Connectivity();
     try {
-      _online = _isOnline(await connectivity.checkConnectivity());
+      final results = await connectivity.checkConnectivity();
+      _online = _isOnline(results);
+      _onWifi = results.contains(ConnectivityResult.wifi);
     } catch (error) {
       debugPrint('Could not read connectivity: $error');
     }
     sync.setOnline(_online);
     _connectivity = connectivity.onConnectivityChanged.listen((results) {
       final online = _isOnline(results);
-      if (online == _online || !mounted) return;
-      setState(() => _online = online);
+      final onWifi = results.contains(ConnectivityResult.wifi);
+      if (!mounted || (online == _online && onWifi == _onWifi)) return;
+      setState(() {
+        _online = online;
+        _onWifi = onWifi;
+      });
       sync.setOnline(online);
     });
     sync.addListener(_onSync);
     _arrivals = sync.arrivals.listen(_onArrival);
     _region = region;
+    if (region.simulatedLocation case (final lon, final lat)) {
+      final place = region.simulatedLocationLabel;
+      _location = MapFeature.fromJson({
+        'type': 'Feature',
+        'id': 'saol-my-location',
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [lon, lat],
+        },
+        'properties': {
+          'kind': 'location',
+          'label': place == null ? 'Your location' : 'Your location · $place',
+          'source':
+              'Simulated position from the app settings, not the phone GPS',
+          'simulated': true,
+        },
+      });
+    }
+    _drawnFeatures = [?_location];
     _sync = sync;
     await sync.start();
   }
@@ -79,6 +113,8 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     if (!identical(snapshot, _drawn)) {
       _drawn = snapshot;
       _visible = List.unmodifiable(snapshot.visible);
+      _drawnFeatures = List.unmodifiable([..._visible, ?_location]);
+      _safety = _Safety.of(_location, _visible);
     }
     if (mounted) setState(() {});
   }
@@ -252,6 +288,66 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     );
   }
 
+  /// Flood warning and nearest refuge, measured from the user's position.
+  List<Widget> _safetyRows(_Safety safety) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    Widget row(
+      IconData icon,
+      Color color,
+      String text, {
+      MapFeature? feature,
+      bool strong = false,
+    }) => InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: feature == null ? null : () => _showDetails([feature]),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 32),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: small?.copyWith(
+                  color: strong ? color : null,
+                  fontWeight: strong ? FontWeight.w700 : null,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final flood = safety.floodMetres;
+    return [
+      if (flood != null && flood <= _Safety.warnWithin)
+        row(
+          Icons.warning_amber_rounded,
+          const Color(0xFFF4B4A9),
+          flood == 0
+              ? 'You are in a flood area'
+              : 'Flood water ${formatDistance(flood)} from you',
+          feature: safety.flood,
+          strong: true,
+        ),
+      if (safety.refuge case final refuge?)
+        row(
+          Icons.home_rounded,
+          const Color(0xFFF2F2F2),
+          'Nearest open refuge: ${refuge.label} · '
+          '${formatDistance(safety.refugeMetres!)}',
+          feature: refuge,
+        )
+      else if (_visible.isNotEmpty)
+        row(
+          Icons.home_outlined,
+          const Color(0xFFA8A8A8),
+          'No open refuge reported yet',
+        ),
+    ];
+  }
+
   Widget _panel(SyncController sync) {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
@@ -326,6 +422,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
             ],
           ),
         ),
+        if (_safety case final safety?) ..._safetyRows(safety),
         if (_visible.isNotEmpty) ...[
           const SizedBox(height: 6),
           Padding(
@@ -367,8 +464,9 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
         final textTheme = Theme.of(context).textTheme;
         return HazardMap(
           region: region,
-          features: _visible,
+          features: _drawnFeatures,
           online: _online,
+          onWifi: _onWifi,
           highlighted: _highlighted,
           onFeatureSelected: (feature) => _showDetails([feature]),
           onHowItWorks: () => showHowItWorks(
@@ -377,21 +475,15 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
             live: sync.live,
           ),
           banner: _banner == null ? null : _reportBanner(_banner!),
-          // Long-pressing the title opens the server address, for setting
-          // it by hand if the phone cannot find the server by itself.
-          header: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onLongPress: () => showServerSheet(context, sync),
-            child: Semantics(
-              liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(region.name, style: textTheme.titleMedium),
-                  const SizedBox(height: 2),
-                  _statusLine(sync),
-                ],
-              ),
+          header: Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(region.name, style: textTheme.titleMedium),
+                const SizedBox(height: 2),
+                _statusLine(sync),
+              ],
             ),
           ),
           routePanel: _panel(sync),
@@ -461,4 +553,68 @@ class _StatusDotState extends State<_StatusDot>
       ),
     ),
   );
+}
+
+/// What matters most to the person at [location]: how close flood water is
+/// and which open refuge is nearest, in straight-line distance.
+class _Safety {
+  const _Safety({this.refuge, this.refugeMetres, this.flood, this.floodMetres});
+
+  /// Show the flood warning when water is this close, in metres.
+  static const warnWithin = 500.0;
+
+  final MapFeature? refuge;
+  final double? refugeMetres;
+  final MapFeature? flood;
+
+  /// 0 inside a flood area; null when no flood areas are known.
+  final double? floodMetres;
+
+  static _Safety? of(MapFeature? location, List<MapFeature> features) {
+    if (location == null) return null;
+    final coordinates =
+        (location.geoJson['geometry'] as Map<String, dynamic>)['coordinates']
+            as List<dynamic>;
+    final here = (
+      (coordinates[0] as num).toDouble(),
+      (coordinates[1] as num).toDouble(),
+    );
+    LonLat point(MapFeature f) {
+      final c =
+          (f.geoJson['geometry'] as Map<String, dynamic>)['coordinates']
+              as List<dynamic>;
+      return ((c[0] as num).toDouble(), (c[1] as num).toDouble());
+    }
+
+    MapFeature? refuge;
+    double? refugeMetres;
+    for (final f in features) {
+      if (f.kind != 'refuge' || (f.status != null && f.status != 'open')) {
+        continue;
+      }
+      final metres = distanceMetres(here, point(f));
+      if (refugeMetres == null || metres < refugeMetres) {
+        refuge = f;
+        refugeMetres = metres;
+      }
+    }
+    MapFeature? flood;
+    double? floodMetres;
+    for (final f in features.where((f) => f.kind == 'flood')) {
+      final metres = distanceToPolygons(
+        polygonsOf(f.geoJson['geometry'] as Map<String, dynamic>),
+        here,
+      );
+      if (floodMetres == null || metres < floodMetres) {
+        flood = f;
+        floodMetres = metres;
+      }
+    }
+    return _Safety(
+      refuge: refuge,
+      refugeMetres: refugeMetres,
+      flood: flood,
+      floodMetres: floodMetres,
+    );
+  }
 }

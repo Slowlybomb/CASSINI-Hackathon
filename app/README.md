@@ -19,19 +19,19 @@ The dot under the region name shows the connection: a glowing white dot for **Li
 
 The app connects by itself. Start the server on a laptop (`cd server && npm start`) and put the iPhone on the same Wi-Fi. The server announces itself with Bonjour, and the app finds it, downloads everything, and then hears about each change instantly, checking again every 30 seconds. Allow local network access the first time iOS asks. If the laptop moves to another network, the app finds the server at its new address and keeps its saved data.
 
-If the network blocks Bonjour, long-press the region name to enter the server address by hand, or build with `--dart-define=SAOL_SERVER_URL=http://172.20.10.12:8787`. The app allows plain HTTP only to local network addresses.
+If the network blocks Bonjour, developers can provide a server address at build time with `--dart-define=SAOL_SERVER_URL=http://172.20.10.12:8787`. The app allows plain HTTP only to local network addresses.
 
 ## Use it offline
 
-1. On Wi-Fi, tap **Download** in the top panel to save the road and satellite maps for the Kherson area.
-2. Let the app sync with the server once.
+1. Open the app on Wi-Fi. It automatically saves the road and satellite maps for the Kherson area. Wait for **Offline maps ready** in the top panel.
+2. Let the app sync with the server once to save the latest refuges, incidents, and flood areas.
 3. Turn on airplane mode. The header shows **Offline**, and the last refuges, incidents, and maps stay on screen, including after a force-close and relaunch. When the connection returns, the app catches up with every change it missed.
 
 ## How the app works
 
 1. **Region.** [region.json](assets/config/region.json) sets the Kherson bounds, zoom range, and the two basemaps with their credits. Basemap sources and licenses are in [sources.md](assets/config/sources.md).
 2. **Sync.** [ServerDiscovery](lib/data/server_discovery.dart) finds the server with the native [Bonjour browser](ios/Runner/ServerDiscovery.swift). [SyncController](lib/data/sync_controller.dart) asks the server for changes since the last revision it saw (`GET /api/v1/updates?since=N`), listens to `GET /api/v1/events` while online, and saves the result with [LocalStore](lib/data/local_store.dart) so it survives an offline relaunch. [MapFeature](lib/data/map_feature.dart) validates every feature before it is drawn.
-3. **Map.** [HazardMapScreen](lib/hazard_map/hazard_map_screen.dart) owns the panels, banner, and server settings. [HazardMap](lib/hazard_map/hazard_map.dart) draws the features with MapLibre and manages the offline basemaps. The [iOS map request handler](ios/Runner/MapNetworkProtocol.swift) serves the bundled satellite style, identifies SAOL to tile servers, and limits concurrent map requests.
+3. **Map.** [HazardMapScreen](lib/hazard_map/hazard_map_screen.dart) owns the panels, banner, and connectivity status. [HazardMap](lib/hazard_map/hazard_map.dart) draws the features with MapLibre and manages the offline basemaps. The [iOS map request handler](ios/Runner/MapNetworkProtocol.swift) serves the bundled satellite style, identifies SAOL to tile servers, and limits concurrent map requests.
 
 The app shows only data from the server. The Kherson flood scenario in [assets/scenarios/flood_demo](assets/scenarios/flood_demo/sources.md) is kept for the browser preview and is not bundled with the app. Routing, field telemetry through Kinéis, and Earth observation are separate workstreams. [System architecture](../README.md#system-architecture)
 

@@ -22,6 +22,7 @@ class HazardMap extends StatefulWidget {
     required this.region,
     required this.features,
     required this.online,
+    required this.onWifi,
     required this.onFeatureSelected,
     required this.onHowItWorks,
     required this.header,
@@ -45,6 +46,7 @@ class HazardMap extends StatefulWidget {
 
   /// Whether the phone has a network connection.
   final bool online;
+  final bool onWifi;
   final ValueChanged<MapFeature> onFeatureSelected;
   final VoidCallback onHowItWorks;
   final Widget header;
@@ -129,6 +131,8 @@ class _HazardMapState extends State<HazardMap>
 
   /// Basemaps saved on the device for offline use.
   final _offline = <_MapMode>{};
+  bool _regionsChecked = false;
+  bool _savingMaps = false;
   _MapMode? _downloading;
   bool _downloadFailed = false;
   double? _progress;
@@ -191,6 +195,7 @@ class _HazardMapState extends State<HazardMap>
   void didUpdateWidget(covariant HazardMap oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.online != widget.online) _onOnlineChanged();
+    if (!oldWidget.onWifi && widget.onWifi) unawaited(_downloadAll());
     final routeChanged = oldWidget.activeRoute?.id != widget.activeRoute?.id;
     if (identical(oldWidget.features, widget.features) && !routeChanged) {
       return;
@@ -434,28 +439,46 @@ class _HazardMapState extends State<HazardMap>
       debugPrint('Could not check offline maps: $error');
     } finally {
       manager?.dispose();
+      _regionsChecked = true;
+      if (mounted) unawaited(_downloadAll());
     }
   }
 
   /// Saves every configured basemap that is not yet on the device.
   Future<void> _downloadAll() async {
-    if (!_region.basemapDownloadEnabled || _downloading != null) return;
-    final pixelDensity = MediaQuery.devicePixelRatioOf(context);
-    setState(() => _downloadFailed = false);
-    for (final mode in _downloadable.where((m) => !_offline.contains(m))) {
-      var saved = await _download(mode, pixelDensity);
-      if (!saved && mounted) {
-        // Tile servers can briefly refuse bursts; try once more after a pause.
-        await Future<void>.delayed(const Duration(seconds: 5));
-        if (mounted) saved = await _download(mode, pixelDensity);
-      }
-      if (!mounted) return;
-      if (!saved) {
-        setState(() => _downloadFailed = true);
-        return;
-      }
+    if (!_regionsChecked ||
+        !_region.basemapDownloadEnabled ||
+        !widget.onWifi ||
+        _savingMaps ||
+        _allOffline) {
+      return;
     }
-    if (_failed.isNotEmpty) _retry();
+    final pixelDensity = MediaQuery.devicePixelRatioOf(context);
+    setState(() {
+      _savingMaps = true;
+      _downloadFailed = false;
+    });
+    try {
+      for (final mode in _downloadable.where((m) => !_offline.contains(m))) {
+        if (!mounted || !widget.onWifi) return;
+        var saved = await _download(mode, pixelDensity);
+        if (!saved && mounted && widget.onWifi) {
+          // Tile servers can briefly refuse bursts; try once more after a pause.
+          await Future<void>.delayed(const Duration(seconds: 5));
+          if (mounted && widget.onWifi) {
+            saved = await _download(mode, pixelDensity);
+          }
+        }
+        if (!mounted || !widget.onWifi) return;
+        if (!saved) {
+          setState(() => _downloadFailed = true);
+          return;
+        }
+      }
+      if (mounted && _failed.isNotEmpty) _retry();
+    } finally {
+      if (mounted) setState(() => _savingMaps = false);
+    }
   }
 
   Future<bool> _download(_MapMode mode, double pixelDensity) async {
@@ -581,7 +604,59 @@ class _HazardMapState extends State<HazardMap>
         _ => (Icons.radio_button_checked, const Color(0xFF4A4A4A), null),
       };
 
+  /// The user's position: a blue dot with a soft halo, labelled.
+  Marker _locationMarker(MapFeature feature) {
+    final coordinates = _geometry<Point>(feature).geometry!.position;
+    const width = 44 + _labelWidth;
+    return Marker(
+      point: Geographic(lon: coordinates.x, lat: coordinates.y),
+      size: const Size(width, 44),
+      alignment: const Alignment(44 / width - 1, 0),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 44,
+            child: Semantics(
+              button: true,
+              label: feature.label,
+              child: GestureDetector(
+                onTap: () => widget.onFeatureSelected(feature),
+                child: const _LocationDot(),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ExcludeSemantics(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xE60E0E0E),
+                    border: Border.all(color: const Color(0xFF2F7FE0)),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Text(
+                      'You are here',
+                      style: TextStyle(
+                        color: Color(0xFFB9D4F0),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Marker _marker(MapFeature feature) {
+    if (feature.kind == 'location') return _locationMarker(feature);
     final coordinates = _geometry<Point>(feature).geometry!.position;
     final (icon, color, label) = _markerStyle(feature);
     final hazard = color == _rust;
@@ -748,6 +823,10 @@ class _HazardMapState extends State<HazardMap>
           : ' ${(_progress! * 100).round()}%';
       return (Icons.downloading, 'Saving ${_name(downloading)}$percent');
     }
+    if (_savingMaps) return (Icons.downloading, 'Preparing offline maps…');
+    if (_downloadFailed && widget.onWifi) {
+      return (Icons.error_outline, 'Download failed');
+    }
     if (_openingStyle) return (Icons.hourglass_top, 'Loading ${_name(_mode)}…');
     if (_failed.isNotEmpty) {
       return (
@@ -757,9 +836,11 @@ class _HazardMapState extends State<HazardMap>
             : '${_name(_failed.first)} unavailable · connect to Wi-Fi',
       );
     }
-    if (_downloadFailed) return (Icons.error_outline, 'Download failed');
     if (_offline.isNotEmpty && _allOffline) {
       return (Icons.offline_pin_outlined, 'Offline maps ready');
+    }
+    if (_region.basemapDownloadEnabled && !widget.onWifi && !_allOffline) {
+      return (Icons.wifi, 'Connect to Wi-Fi to save maps');
     }
     if (_offline.isNotEmpty) {
       return (Icons.offline_pin_outlined, '${_name(_offline.first)} offline');
@@ -774,8 +855,8 @@ class _HazardMapState extends State<HazardMap>
       color: theme.colorScheme.onSurfaceVariant,
     );
     final (icon, text) = _status();
-    final idle = _downloading == null && !_openingStyle && _online;
-    final canDownload = idle && _region.basemapDownloadEnabled && !_allOffline;
+    final idle = !_savingMaps && _online;
+    final canRetryDownload = idle && _downloadFailed && widget.onWifi;
     final label = Text(
       text[0].toUpperCase() + text.substring(1),
       style: _online
@@ -824,13 +905,9 @@ class _HazardMapState extends State<HazardMap>
                   ),
                 ),
               )
-            else if (canDownload)
-              _compactAction(
-                Icons.download_rounded,
-                _downloadFailed ? 'Retry' : 'Download',
-                _downloadAll,
-              )
-            else if (idle && _failed.isNotEmpty)
+            else if (canRetryDownload)
+              _compactAction(Icons.download_rounded, 'Retry', _downloadAll)
+            else if (idle && !_openingStyle && _failed.isNotEmpty)
               _compactAction(Icons.refresh, 'Retry', _retry),
           ],
         ),
@@ -1301,6 +1378,59 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
         ),
       ),
       widget.child,
+    ],
+  );
+}
+
+/// A blue position dot whose halo breathes slowly, like a GPS fix.
+class _LocationDot extends StatefulWidget {
+  const _LocationDot();
+
+  @override
+  State<_LocationDot> createState() => _LocationDotState();
+}
+
+class _LocationDotState extends State<_LocationDot>
+    with SingleTickerProviderStateMixin {
+  late final _halo = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2000),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _halo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    clipBehavior: Clip.none,
+    children: [
+      AnimatedBuilder(
+        animation: _halo,
+        builder: (context, _) => Container(
+          width: 18 + 26 * _halo.value,
+          height: 18 + 26 * _halo.value,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(
+              0xFF2F7FE0,
+            ).withValues(alpha: 0.35 * (1 - _halo.value)),
+          ),
+        ),
+      ),
+      Container(
+        width: 18,
+        height: 18,
+        decoration: BoxDecoration(
+          color: const Color(0xFF2F7FE0),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 3),
+          boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 4)],
+        ),
+      ),
     ],
   );
 }

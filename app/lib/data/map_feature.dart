@@ -5,6 +5,7 @@ import 'json_fields.dart';
 /// Feature kinds the app can draw, with the geometry each one needs.
 const _geometryFor = {
   'start': {'Point'},
+  'location': {'Point'},
   'refuge': {'Point'},
   'closure': {'Point'},
   'incident': {'Point', 'LineString', 'Polygon'},
@@ -39,8 +40,8 @@ class MapFeature {
 
   final String id;
 
-  /// One of `refuge`, `closure`, `incident`, `route`, `start`, `context`,
-  /// or `flood`.
+  /// One of `refuge`, `closure`, `incident`, `flood`, `route`, `start`,
+  /// `context`, or `location` (the user's position, added by the app).
   final String kind;
   final String label;
 
