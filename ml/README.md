@@ -1,4 +1,4 @@
-﻿# SAOL machine learning: hazard detection from Earth observation
+# SAOL machine learning: hazard detection from Earth observation
 
 > **New here?** Read [HOW_IT_WORKS.md](HOW_IT_WORKS.md) for a plain-language explanation of every model.
 
