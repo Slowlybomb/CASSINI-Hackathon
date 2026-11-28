@@ -22,11 +22,13 @@ class HazardMap extends StatefulWidget {
     required this.region,
     required this.features,
     required this.online,
+    required this.onWifi,
     required this.onFeatureSelected,
     required this.onHowItWorks,
     required this.header,
     required this.routePanel,
     this.activeRoute,
+    this.routeFocusRequest = 0,
     this.highlighted = const {},
     this.banner,
   });
@@ -39,12 +41,14 @@ class HazardMap extends StatefulWidget {
 
   /// The recommended route, drawn on top. Null when there is none.
   final MapFeature? activeRoute;
+  final int routeFocusRequest;
 
   /// IDs of features that just changed; their markers pulse.
   final Set<String> highlighted;
 
   /// Whether the phone has a network connection.
   final bool online;
+  final bool onWifi;
   final ValueChanged<MapFeature> onFeatureSelected;
   final VoidCallback onHowItWorks;
   final Widget header;
@@ -84,15 +88,35 @@ class _HazardMapState extends State<HazardMap>
 
   /// The area worth showing: the route, else every feature, else the region.
   LngLatBounds get _focusBounds {
-    final focus = widget.activeRoute == null
-        ? widget.features
-        : [widget.activeRoute!];
+    // Frame what people act on: the route, else refuges and incidents (and
+    // the user's position). Flood areas can cover the whole region, so they
+    // are framed only when nothing else is known.
+    final route = widget.activeRoute;
+    final places = widget.features.where((f) => f.kind != 'flood').toList();
+    final focus = route != null
+        ? [route]
+        : places.isNotEmpty
+        ? places
+        : widget.features;
     final points = [
       for (final feature in focus)
         for (final (lon, lat) in _positions(feature.geoJson['geometry']))
           Geographic(lon: lon, lat: lat),
     ];
-    return points.length < 2 ? _bounds : LngLatBounds.fromPoints(points);
+    if (points.isEmpty) return _bounds;
+    final distinct = {for (final p in points) (p.lon, p.lat)};
+    if (distinct.length == 1) {
+      // One place: show the streets around it rather than a single point.
+      final p = points.first;
+      const pad = 0.004;
+      return LngLatBounds(
+        longitudeWest: p.lon - pad,
+        latitudeSouth: p.lat - pad,
+        longitudeEast: p.lon + pad,
+        latitudeNorth: p.lat + pad,
+      );
+    }
+    return LngLatBounds.fromPoints(points);
   }
 
   static Iterable<(double, double)> _positions(Object? geometry) sync* {
@@ -123,12 +147,15 @@ class _HazardMapState extends State<HazardMap>
   List<double> _drawLengths = const [];
   bool _drawSending = false;
   bool _hideActiveRoute = false;
+  bool _drawingRoute = false;
 
   /// Basemaps that failed to open in this session.
   final _failed = <_MapMode>{};
 
   /// Basemaps saved on the device for offline use.
   final _offline = <_MapMode>{};
+  bool _regionsChecked = false;
+  bool _savingMaps = false;
   _MapMode? _downloading;
   bool _downloadFailed = false;
   double? _progress;
@@ -191,7 +218,12 @@ class _HazardMapState extends State<HazardMap>
   void didUpdateWidget(covariant HazardMap oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.online != widget.online) _onOnlineChanged();
+    if (!oldWidget.onWifi && widget.onWifi) unawaited(_downloadAll());
     final routeChanged = oldWidget.activeRoute?.id != widget.activeRoute?.id;
+    if (oldWidget.routeFocusRequest != widget.routeFocusRequest ||
+        (oldWidget.activeRoute == null && widget.activeRoute != null)) {
+      _fitInitialCamera = true;
+    }
     if (identical(oldWidget.features, widget.features) && !routeChanged) {
       return;
     }
@@ -199,10 +231,22 @@ class _HazardMapState extends State<HazardMap>
     if (oldWidget.features.isEmpty && widget.features.isNotEmpty) {
       _fitInitialCamera = true;
     }
+    if (routeChanged && _drawingRoute) {
+      _draw.stop(canceled: false);
+      _hideActiveRoute = false;
+      _drawStyle
+          ?.updateGeoJsonSource(
+            id: _drawSource,
+            data: '{"type":"FeatureCollection","features":[]}',
+          )
+          .ignore();
+    }
     if (routeChanged &&
+        !_drawingRoute &&
         widget.activeRoute != null &&
         _controller?.style != null &&
-        !_openingStyle) {
+        !_openingStyle &&
+        !MediaQuery.disableAnimationsOf(context)) {
       unawaited(_startRouteDraw());
     } else {
       _layers = _scenarioLayers();
@@ -210,17 +254,15 @@ class _HazardMapState extends State<HazardMap>
   }
 
   Future<void> _startRouteDraw() async {
-    await _removeDrawLayers();
-    final style = _controller?.style;
-    if (!mounted) return;
-    if (style == null) {
-      setState(() => _layers = _scenarioLayers());
-      return;
-    }
+    final route = widget.activeRoute!;
+    final style = _controller!.style!;
+    bool isCurrent() =>
+        mounted &&
+        widget.activeRoute?.id == route.id &&
+        _controller?.style == style;
+    _drawingRoute = true;
     final points = [
-      for (final p in _geometry<LineString>(
-        widget.activeRoute!,
-      ).geometry!.chain.positions)
+      for (final p in _geometry<LineString>(route).geometry!.chain.positions)
         (p.x, p.y),
     ];
     // Cumulative length in roughly metric units, scaled for longitude.
@@ -242,6 +284,7 @@ class _HazardMapState extends State<HazardMap>
       await style.addSource(
         GeoJsonSource(id: _drawSource, data: _partialRoute(0.001)),
       );
+      if (!isCurrent()) return;
       await style.addLayer(
         LineStyleLayer(
           id: _drawLayers[0],
@@ -250,6 +293,7 @@ class _HazardMapState extends State<HazardMap>
           layout: const {'line-cap': 'round', 'line-join': 'round'},
         ),
       );
+      if (!isCurrent()) return;
       await style.addLayer(
         LineStyleLayer(
           id: _drawLayers[1],
@@ -258,14 +302,19 @@ class _HazardMapState extends State<HazardMap>
           layout: const {'line-cap': 'round', 'line-join': 'round'},
         ),
       );
+      if (isCurrent()) await _draw.forward(from: 0).orCancel;
     } catch (error) {
-      debugPrint('Could not animate the route: $error');
-      _finishRouteDraw();
-      return;
+      if (mounted) debugPrint('Could not animate the route: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _hideActiveRoute = false;
+          _layers = _scenarioLayers();
+        });
+      }
+      await _removeDrawLayers();
+      _drawingRoute = false;
     }
-    if (!mounted) return;
-    await _draw.forward(from: 0);
-    _finishRouteDraw();
   }
 
   String _partialRoute(double t) {
@@ -303,16 +352,6 @@ class _HazardMapState extends State<HazardMap>
         .updateGeoJsonSource(id: _drawSource, data: _partialRoute(t))
         .catchError((Object _) {})
         .whenComplete(() => _drawSending = false);
-  }
-
-  void _finishRouteDraw() {
-    if (!mounted) return;
-    setState(() {
-      _hideActiveRoute = false;
-      _layers = _scenarioLayers();
-    });
-    // Let the full route draw before removing the animated copy.
-    Timer(const Duration(milliseconds: 400), () => _removeDrawLayers());
   }
 
   Future<void> _removeDrawLayers() async {
@@ -365,6 +404,8 @@ class _HazardMapState extends State<HazardMap>
       _styleRevision++;
       _styleLoaded = false;
       _styleReady = false;
+      _hideActiveRoute = false;
+      _layers = _scenarioLayers();
     });
   }
 
@@ -434,28 +475,46 @@ class _HazardMapState extends State<HazardMap>
       debugPrint('Could not check offline maps: $error');
     } finally {
       manager?.dispose();
+      _regionsChecked = true;
+      if (mounted) unawaited(_downloadAll());
     }
   }
 
   /// Saves every configured basemap that is not yet on the device.
   Future<void> _downloadAll() async {
-    if (!_region.basemapDownloadEnabled || _downloading != null) return;
-    final pixelDensity = MediaQuery.devicePixelRatioOf(context);
-    setState(() => _downloadFailed = false);
-    for (final mode in _downloadable.where((m) => !_offline.contains(m))) {
-      var saved = await _download(mode, pixelDensity);
-      if (!saved && mounted) {
-        // Tile servers can briefly refuse bursts; try once more after a pause.
-        await Future<void>.delayed(const Duration(seconds: 5));
-        if (mounted) saved = await _download(mode, pixelDensity);
-      }
-      if (!mounted) return;
-      if (!saved) {
-        setState(() => _downloadFailed = true);
-        return;
-      }
+    if (!_regionsChecked ||
+        !_region.basemapDownloadEnabled ||
+        !widget.onWifi ||
+        _savingMaps ||
+        _allOffline) {
+      return;
     }
-    if (_failed.isNotEmpty) _retry();
+    final pixelDensity = MediaQuery.devicePixelRatioOf(context);
+    setState(() {
+      _savingMaps = true;
+      _downloadFailed = false;
+    });
+    try {
+      for (final mode in _downloadable.where((m) => !_offline.contains(m))) {
+        if (!mounted || !widget.onWifi) return;
+        var saved = await _download(mode, pixelDensity);
+        if (!saved && mounted && widget.onWifi) {
+          // Tile servers can briefly refuse bursts; try once more after a pause.
+          await Future<void>.delayed(const Duration(seconds: 5));
+          if (mounted && widget.onWifi) {
+            saved = await _download(mode, pixelDensity);
+          }
+        }
+        if (!mounted || !widget.onWifi) return;
+        if (!saved) {
+          setState(() => _downloadFailed = true);
+          return;
+        }
+      }
+      if (mounted && _failed.isNotEmpty) _retry();
+    } finally {
+      if (mounted) setState(() => _savingMaps = false);
+    }
   }
 
   Future<bool> _download(_MapMode mode, double pixelDensity) async {
@@ -581,7 +640,67 @@ class _HazardMapState extends State<HazardMap>
         _ => (Icons.radio_button_checked, const Color(0xFF4A4A4A), null),
       };
 
+  /// The user's position: a blue dot with a soft halo, labelled.
+  Marker _locationMarker(MapFeature feature) {
+    final coordinates = _geometry<Point>(feature).geometry!.position;
+    const width = 44 + _labelWidth;
+    return Marker(
+      point: Geographic(lon: coordinates.x, lat: coordinates.y),
+      size: const Size(width, 44),
+      alignment: const Alignment(44 / width - 1, 0),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 44,
+            child: Semantics(
+              button: true,
+              label: feature.label,
+              child: GestureDetector(
+                onTap: () => widget.onFeatureSelected(feature),
+                child: const _LocationDot(),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ExcludeSemantics(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xE60E0E0E),
+                    border: Border.all(color: const Color(0xFF2F7FE0)),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      feature.kind == 'start'
+                          ? 'Simulated start'
+                          : 'Simulated location',
+                      style: const TextStyle(
+                        color: Color(0xFFB9D4F0),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Marker _marker(MapFeature feature) {
+    if (feature.kind == 'location' ||
+        (feature.kind == 'start' && feature.simulated == true)) {
+      return _locationMarker(feature);
+    }
     final coordinates = _geometry<Point>(feature).geometry!.position;
     final (icon, color, label) = _markerStyle(feature);
     final hazard = color == _rust;
@@ -748,6 +867,10 @@ class _HazardMapState extends State<HazardMap>
           : ' ${(_progress! * 100).round()}%';
       return (Icons.downloading, 'Saving ${_name(downloading)}$percent');
     }
+    if (_savingMaps) return (Icons.downloading, 'Preparing offline maps…');
+    if (_downloadFailed && widget.onWifi) {
+      return (Icons.error_outline, 'Download failed');
+    }
     if (_openingStyle) return (Icons.hourglass_top, 'Loading ${_name(_mode)}…');
     if (_failed.isNotEmpty) {
       return (
@@ -757,9 +880,11 @@ class _HazardMapState extends State<HazardMap>
             : '${_name(_failed.first)} unavailable · connect to Wi-Fi',
       );
     }
-    if (_downloadFailed) return (Icons.error_outline, 'Download failed');
     if (_offline.isNotEmpty && _allOffline) {
       return (Icons.offline_pin_outlined, 'Offline maps ready');
+    }
+    if (_region.basemapDownloadEnabled && !widget.onWifi && !_allOffline) {
+      return (Icons.wifi, 'Connect to Wi-Fi to save maps');
     }
     if (_offline.isNotEmpty) {
       return (Icons.offline_pin_outlined, '${_name(_offline.first)} offline');
@@ -774,8 +899,8 @@ class _HazardMapState extends State<HazardMap>
       color: theme.colorScheme.onSurfaceVariant,
     );
     final (icon, text) = _status();
-    final idle = _downloading == null && !_openingStyle && _online;
-    final canDownload = idle && _region.basemapDownloadEnabled && !_allOffline;
+    final idle = !_savingMaps && _online;
+    final canRetryDownload = idle && _downloadFailed && widget.onWifi;
     final label = Text(
       text[0].toUpperCase() + text.substring(1),
       style: _online
@@ -824,13 +949,9 @@ class _HazardMapState extends State<HazardMap>
                   ),
                 ),
               )
-            else if (canDownload)
-              _compactAction(
-                Icons.download_rounded,
-                _downloadFailed ? 'Retry' : 'Download',
-                _downloadAll,
-              )
-            else if (idle && _failed.isNotEmpty)
+            else if (canRetryDownload)
+              _compactAction(Icons.download_rounded, 'Retry', _downloadAll)
+            else if (idle && !_openingStyle && _failed.isNotEmpty)
               _compactAction(Icons.refresh, 'Retry', _retry),
           ],
         ),
@@ -889,7 +1010,14 @@ class _HazardMapState extends State<HazardMap>
     final observed = flood.observedAt;
     final when = observed == null
         ? ''
-        : ' · ${MaterialLocalizations.of(context).formatShortMonthDay(observed)}';
+        : ' · ${MaterialLocalizations.of(context).formatShortDate(observed)}';
+    final label = flood.estimated
+        ? 'Flood estimate'
+        : flood.simulated == true
+        ? 'Simulated flood'
+        : flood.simulated == false
+        ? 'Observed flood'
+        : 'Flood area';
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Material(
@@ -899,7 +1027,7 @@ class _HazardMapState extends State<HazardMap>
           borderRadius: BorderRadius.circular(8),
           onTap: () => widget.onFeatureSelected(flood),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 32),
+            constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               child: Row(
@@ -916,7 +1044,7 @@ class _HazardMapState extends State<HazardMap>
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    'Flood area$when',
+                    '$label$when',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -1301,6 +1429,59 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
         ),
       ),
       widget.child,
+    ],
+  );
+}
+
+/// A blue position dot whose halo breathes slowly, like a GPS fix.
+class _LocationDot extends StatefulWidget {
+  const _LocationDot();
+
+  @override
+  State<_LocationDot> createState() => _LocationDotState();
+}
+
+class _LocationDotState extends State<_LocationDot>
+    with SingleTickerProviderStateMixin {
+  late final _halo = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2000),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _halo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    clipBehavior: Clip.none,
+    children: [
+      AnimatedBuilder(
+        animation: _halo,
+        builder: (context, _) => Container(
+          width: 18 + 26 * _halo.value,
+          height: 18 + 26 * _halo.value,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(
+              0xFF2F7FE0,
+            ).withValues(alpha: 0.35 * (1 - _halo.value)),
+          ),
+        ),
+      ),
+      Container(
+        width: 18,
+        height: 18,
+        decoration: BoxDecoration(
+          color: const Color(0xFF2F7FE0),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 3),
+          boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 4)],
+        ),
+      ),
     ],
   );
 }

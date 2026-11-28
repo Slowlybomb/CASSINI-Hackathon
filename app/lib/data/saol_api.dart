@@ -27,8 +27,9 @@ class ServerChanges {
     final features = <MapFeature>[];
     final raw = <Map<String, dynamic>>[];
     for (final group in _groups) {
-      // Older servers send no flood areas.
-      if (group == 'floods' && json[group] == null) continue;
+      if ((group == 'floods' || group == 'scenario') && json[group] == null) {
+        continue;
+      }
       final collection = jsonObject(json[group]);
       if (collection['type'] != 'FeatureCollection') {
         throw FormatException('Expected $group as a FeatureCollection');
@@ -56,7 +57,7 @@ class ServerChanges {
     );
   }
 
-  static const _groups = ['refuges', 'incidents', 'floods'];
+  static const _groups = ['refuges', 'incidents', 'floods', 'scenario'];
 
   final int revision;
   final List<MapFeature> features;

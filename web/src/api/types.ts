@@ -2,6 +2,8 @@
 
 export type Position = [number, number];  // [longitude, latitude]
 
+export type KhersonStage = 'off' | 'initial' | 'closure';
+
 export const REFUGE_STATUSES = ['open', 'full', 'closed'] as const;
 export type RefugeStatus = (typeof REFUGE_STATUSES)[number];
 

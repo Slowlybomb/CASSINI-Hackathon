@@ -651,6 +651,20 @@
   text-align: left;
 }
 
+@media (max-width: 760px) {
+  .alert-toast {
+    top: calc(var(--margin) * 2 + var(--top-bar-height) + 60px);
+    width: calc(100% - var(--margin) * 2);
+  }
+
+  .alert-toast-body { flex: 1; }
+  .alert-toast .details-close-inline { flex-shrink: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-toast { animation: none; }
+}
+
 .details-close-inline {
   min-height: 28px;
   width: 28px;

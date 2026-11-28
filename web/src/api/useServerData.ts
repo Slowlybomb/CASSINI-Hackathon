@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ScenarioFeature } from '../data/types';
 import { clearAuthorityKey, getAuthorityKey, setAuthorityKey } from './authorityKey';
 import * as api from './client';
-import type { Incident, IncidentFields, Refuge, RefugeFields } from './types';
+import type { Incident, IncidentFields, KhersonStage, Refuge, RefugeFields } from './types';
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
 
@@ -12,6 +12,8 @@ export interface ServerData {
   refuges: Refuge[];
   incidents: Incident[];
   floods: ScenarioFeature[];
+  scenario: ScenarioFeature[];
+  demoStage: KhersonStage | null;
   connection: ConnectionState;
   /** The last failed save or load, shown to the user. Cleared on the next success. */
   error: string | null;
@@ -31,11 +33,14 @@ export interface ServerData {
   createIncident(fields: IncidentFields): Promise<Incident | null>;
   updateIncident(id: string, changes: Partial<IncidentFields>): Promise<void>;
   deleteIncident(id: string): Promise<void>;
+  setKhersonStage(stage: KhersonStage): Promise<boolean>;
   clearError(): void;
 }
 
 export function useServerData(): ServerData {
-  const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof api.loadSnapshot>>>({ refuges: [], incidents: [], floods: [] });
+  const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof api.loadSnapshot>>>({
+    refuges: [], incidents: [], floods: [], scenario: [], demoStage: null,
+  });
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [error, setError] = useState<string | null>(null);
   const [writeProtected, setWriteProtected] = useState(false);
@@ -117,6 +122,7 @@ export function useServerData(): ServerData {
     createIncident: (fields) => save(() => api.createIncident(fields)),
     updateIncident: async (id, changes) => { await save(() => api.updateIncident(id, changes)); },
     deleteIncident: async (id) => { await save(() => api.deleteIncident(id)); },
+    setKhersonStage: async (stage) => (await save(() => api.setKhersonStage(stage))) !== null,
     clearError: () => setError(null),
   };
 }

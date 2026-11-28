@@ -4,7 +4,7 @@
 import type { Feature, FeatureCollection } from 'geojson';
 import { parseFeatureCollection } from '../data/scenario';
 import { getAuthorityKey } from './authorityKey';
-import type { Incident, IncidentFields, IncidentGeometry, Position, Refuge, RefugeFields } from './types';
+import type { Incident, IncidentFields, IncidentGeometry, KhersonStage, Position, Refuge, RefugeFields } from './types';
 
 /** Base path of the API. The dev server forwards it to server/ (see vite.config.ts). */
 export const API_BASE = '/api/v1';
@@ -36,12 +36,20 @@ export async function loadSnapshot() {
     refuges: FeatureCollection;
     incidents: FeatureCollection;
     floods?: FeatureCollection;
+    scenario?: FeatureCollection;
+    demoStage?: KhersonStage;
   }>('GET', '/updates');
   return {
     refuges: body.refuges.features.map(refugeFrom),
     incidents: body.incidents.features.map(incidentFrom),
     floods: body.floods ? [...parseFeatureCollection(JSON.stringify(body.floods)).values()] : [],
+    scenario: body.scenario ? [...parseFeatureCollection(JSON.stringify(body.scenario)).values()] : [],
+    demoStage: body.demoStage ?? null,
   };
+}
+
+export function setKhersonStage(stage: KhersonStage): Promise<{ stage: KhersonStage }> {
+  return request('POST', '/demo/kherson', { stage });
 }
 
 // ---------------------------------------------------------------------------

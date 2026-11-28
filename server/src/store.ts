@@ -88,6 +88,9 @@ export interface Changes {
   floodAreas: FloodArea[];
 }
 
+const KHERSON_STAGES = ['off', 'initial', 'closure'] as const;
+export type KhersonStage = (typeof KHERSON_STAGES)[number];
+
 export class Store {
   private readonly db: DatabaseSync;
   /** Called after every successful write with the new revision. */
@@ -105,6 +108,24 @@ export class Store {
 
   revision(): number {
     return (this.db.prepare(`SELECT value FROM meta WHERE key = 'revision'`).get() as { value: number }).value;
+  }
+
+  khersonReplay(): { stage: KhersonStage; revision: number } {
+    const row = this.db.prepare(`
+      SELECT state.value AS stage, rev.value AS revision
+      FROM meta AS state, meta AS rev
+      WHERE state.key = 'kherson_stage' AND rev.key = 'kherson_revision'
+    `).get() as { stage: number; revision: number } | undefined;
+    return { stage: row ? KHERSON_STAGES[row.stage] : 'off', revision: row?.revision ?? 0 };
+  }
+
+  setKhersonStage(stage: KhersonStage): void {
+    if (this.khersonReplay().stage === stage) return;
+    this.write((revision) => {
+      this.db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES
+        ('kherson_stage', ?), ('kherson_revision', ?)
+      `).run(KHERSON_STAGES.indexOf(stage), revision);
+    });
   }
 
   // -------------------------------------------------------------------------

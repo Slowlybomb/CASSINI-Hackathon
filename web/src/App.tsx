@@ -1,7 +1,7 @@
 // The SAOL live situation dashboard for authorities.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Position } from './api/types';
+import type { KhersonStage, Position } from './api/types';
 import { useServerData } from './api/useServerData';
 import { loadEstimateFiles, loadScenario } from './data/load';
 import type { SituationSource } from './data/sources';
@@ -64,23 +64,23 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   const feed = useLiveFeed(sources, liveStart);
   const server = useServerData();
   const situation = useMemo(() => {
-    if (feed.inHistory || server.floods.length === 0) return feed.situation;
+    if (feed.inHistory || (server.floods.length === 0 && server.scenario.length === 0)) return feed.situation;
     // An imported copy of the bundled survey supersedes its demo outline.
-    const features = new Set(feed.situation.features);
+    const features = new Map([...feed.situation.features, ...server.scenario].map((feature) => [feature.id, feature]));
     const floods = server.floods.map((flood) => {
-      const bundled = feed.situation.features.find((feature) =>
-        scenario.features.get(feature.id) === feature && feature.kind === 'flood' &&
+      const bundled = [...features.values()].find((feature) =>
+        scenario.features.has(feature.id) && feature.kind === 'flood' &&
         feature.source === flood.source && feature.observedAt?.getTime() === flood.observedAt?.getTime() &&
         JSON.stringify(feature.geometry) === JSON.stringify(flood.geometry),
       );
       if (!bundled) return flood;
-      features.delete(bundled);
+      features.delete(bundled.id);
       return { ...flood, properties: { ...flood.properties,
         attribution: flood.properties.attribution ?? bundled.properties.attribution ?? scenario.manifest.dataAttribution,
       } };
     });
-    return { ...feed.situation, features: [...features, ...floods] };
-  }, [feed.inHistory, feed.situation, scenario, server.floods]);
+    return { ...feed.situation, features: [...features.values(), ...floods] };
+  }, [feed.inHistory, feed.situation, scenario, server.floods, server.scenario]);
 
   const basemaps = useMemo(() => basemapsFor(scenario.manifest), [scenario]);
   const [basemap, setBasemap] = useState(() => basemaps.find((b) => b.id === 'satellite') ?? basemaps[0] ?? null);
@@ -106,8 +106,22 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   const [reportsOpen, setReportsOpen] = useState(false);
   const [situationOpen, setSituationOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
+  const [publishingReplay, setPublishingReplay] = useState(false);
 
   const focusScenario = () => setFocus({ type: 'area', bounds: scenario.manifest.bounds });
+
+  const publishReplay = async (stage: KhersonStage) => {
+    setPublishingReplay(true);
+    try {
+      if (await server.setKhersonStage(stage)) {
+        feed.goLive();
+        setSelection(null);
+        if (stage === 'initial') focusScenario();
+      }
+    } finally {
+      setPublishingReplay(false);
+    }
+  };
 
   const select = (next: Selection | null) => {
     setSelection(next);
@@ -195,6 +209,9 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         selection={selection}
         estimatesConfigured={estimatesConfigured}
         drawing={draft !== null}
+        demoStage={server.demoStage}
+        publishingReplay={publishingReplay}
+        onReplay={(stage) => void publishReplay(stage)}
         onSelect={select}
         onAddRefuge={() => startDraft({ kind: 'refuge', position: null })}
         onAddIncident={(shape: Shape) => startDraft({ kind: 'incident', shape, points: [], done: false })}

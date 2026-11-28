@@ -51,8 +51,13 @@ class LocalSnapshot {
     }
     final changed = <String>{};
     for (final (index, feature) in changes.features.indexed) {
+      final incoming = changes.rawFeatures[index];
+      final previous = raw[feature.id];
+      if (previous != null && jsonEncode(previous) == jsonEncode(incoming)) {
+        continue;
+      }
       features[feature.id] = feature;
-      raw[feature.id] = changes.rawFeatures[index];
+      raw[feature.id] = incoming;
       changed.add(feature.id);
     }
     return (

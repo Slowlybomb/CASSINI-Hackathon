@@ -21,6 +21,8 @@ class RegionConfig {
     required this.bounds,
     required this.minZoom,
     required this.maxZoom,
+    required this.simulatedLocation,
+    required this.simulatedLocationLabel,
   });
 
   static const assetPath = 'assets/config/region.json';
@@ -40,6 +42,13 @@ class RegionConfig {
   final List<double> bounds;
   final double minZoom;
   final double maxZoom;
+
+  /// A stand-in for the phone's GPS position, as (longitude, latitude), for
+  /// rehearsals away from the region. Null to show no location.
+  final (double, double)? simulatedLocation;
+
+  /// A place name for the simulated location, such as "Korabel".
+  final String? simulatedLocationLabel;
 
   static Future<RegionConfig> load() async =>
       parse(await rootBundle.loadString(assetPath));
@@ -80,6 +89,22 @@ class RegionConfig {
         'A satellite style needs satelliteAttribution',
       );
     }
+    (double, double)? location;
+    String? locationLabel;
+    if (json['simulatedLocation'] case final Object value) {
+      final entry = jsonObject(value);
+      final (lon, lat) = jsonPosition(entry['position']);
+      if (lon < bounds[0] ||
+          lon > bounds[2] ||
+          lat < bounds[1] ||
+          lat > bounds[3]) {
+        throw const FormatException(
+          'The simulated location is outside the region',
+        );
+      }
+      location = (lon, lat);
+      locationLabel = jsonOptionalString(entry['label']);
+    }
     return RegionConfig._(
       regionId: jsonString(json['regionId']),
       name: jsonString(json['name']),
@@ -92,6 +117,8 @@ class RegionConfig {
       bounds: List.unmodifiable(bounds),
       minZoom: minZoom,
       maxZoom: maxZoom,
+      simulatedLocation: location,
+      simulatedLocationLabel: locationLabel,
     );
   }
 }
