@@ -2,7 +2,7 @@
 //
 // The incident runs on its own timeline (7 June 2023), so the observed flood keeps
 // its real date. The clock starts just after the latest scenario stage and runs
-// faster than real time, so new simulated reports arrive every few seconds.
+// faster than real time.
 
 /** Incident minutes per real second. */
 export const LIVE_SPEED = 60;
@@ -18,8 +18,9 @@ export function liveTimeAfter(start: Date, elapsedMs: number, speed = LIVE_SPEED
   return new Date(start.getTime() + elapsedMs * speed);
 }
 
-/** Start of the history range: the hour before the earliest time. */
-export function historyStart(times: Date[]): Date {
+/** Start of the history range: the hour before the earliest time, or `fallback` with no events. */
+export function historyStart(times: Date[], fallback: Date): Date {
+  if (times.length === 0) return fallback;
   const first = Math.min(...times.map((t) => t.getTime()));
   return new Date(Math.floor(first / 3_600_000) * 3_600_000);
 }

@@ -72,7 +72,6 @@
   min-width: 190px;
 }
 
-.live-badge,
 .history-badge {
   display: inline-flex;
   align-items: center;
@@ -84,27 +83,9 @@
   letter-spacing: 0.06em;
 }
 
-.live-badge {
-  background: var(--primary-bg);
-  color: var(--primary-text);
-}
-
 .history-badge {
   background: var(--selected);
   color: var(--text);
-}
-
-.live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--closure);
-  animation: live-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes live-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.25; }
 }
 
 .history-slider {
@@ -276,8 +257,6 @@
 .swatch-route { background: var(--route); }
 .swatch-refuge { background: #ffffff; border-radius: 50%; }
 .swatch-start { background: transparent; border: 2px solid #ffffff; border-radius: 50%; }
-.swatch-station { background: #ffffff; border-radius: 50% 50% 50% 0; }
-.swatch-alert { background: var(--alert); border-radius: 50% 50% 50% 0; }
 
 /* ---------------------------------------------------------------- Chips */
 
@@ -366,10 +345,6 @@
 
 .credit-line a { color: inherit; }
 
-.has-field-reports .credit-line {
-  max-width: calc(100% - var(--panel-width) - 292px);
-}
-
 /* ---------------------------------------------------------------- Map markers */
 
 .marker {
@@ -389,8 +364,6 @@
 
 .marker-refuge svg { fill: #111111; }
 .marker-closure svg { fill: var(--closure); }
-.marker-station svg { width: 20px; height: 20px; fill: #ffffff; }
-.marker-station.is-alert svg { fill: var(--alert); }
 
 .marker-ring {
   width: 18px;
@@ -436,11 +409,6 @@
 .maplibregl-ctrl-bottom-right {
   right: 4px;
   bottom: 52px;
-}
-
-.has-field-reports .maplibregl-ctrl-bottom-right,
-.has-field-reports .camera-controls {
-  margin-right: calc(var(--panel-width) + var(--margin));
 }
 
 .maplibregl-ctrl-group button {
@@ -550,26 +518,19 @@
   .panel-left { display: none; margin-top: 52px; }
   .has-situation-panel .panel-left { display: block; }
   .details { left: var(--margin); right: var(--margin); bottom: 68px; }
-  .has-field-reports .camera-controls,
-  .has-field-reports .maplibregl-ctrl-bottom-right { margin-right: 0; }
 
-  .credit-line,
-  .has-field-reports .credit-line {
+  .credit-line {
     max-width: calc(100% - var(--margin) * 2 - 56px);
     bottom: 66px;
   }
 
   .drawing-bar,
-  .error-banner { width: max-content; max-width: calc(100% - var(--margin) * 2); flex-wrap: wrap; }
+.error-banner { width: max-content; max-width: calc(100% - var(--margin) * 2); flex-wrap: wrap; }
 }
 
 .situation-map.is-globe-overview .marker,
 .situation-map .maplibregl-marker-covered {
   visibility: hidden;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .live-dot { animation: none; }
 }
 
 /* ---------------------------------------------------------------- Error */
@@ -606,65 +567,9 @@
   color: var(--text);
 }
 
-.list-row.is-new {
-  box-shadow: inset 3px 0 0 var(--text);
-  animation: arrive 1.2s ease-out;
-}
-
 @keyframes arrive {
   from { background: var(--selected); }
   to { background: transparent; }
-}
-
-.new-tag {
-  margin-left: 6px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--primary-bg);
-  color: var(--primary-text);
-  font-size: 10px;
-  font-weight: 700;
-  vertical-align: middle;
-}
-
-.alert-toast {
-  position: absolute;
-  top: calc(var(--margin) * 2 + var(--top-bar-height) + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 520px;
-  padding: 10px 12px;
-  background: var(--surface-solid);
-  border: 1px solid var(--alert);
-  border-radius: var(--radius);
-  z-index: 4;
-  animation: arrive 0.4s ease-out;
-}
-
-.alert-toast-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  background: none;
-  border: 0;
-  text-align: left;
-}
-
-@media (max-width: 760px) {
-  .alert-toast {
-    top: calc(var(--margin) * 2 + var(--top-bar-height) + 60px);
-    width: calc(100% - var(--margin) * 2);
-  }
-
-  .alert-toast-body { flex: 1; }
-  .alert-toast .details-close-inline { flex-shrink: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .alert-toast { animation: none; }
 }
 
 .details-close-inline {
@@ -731,12 +636,14 @@
   cursor: grab;
 }
 
-/* Hide marker chips when zoomed far out, except for the selected marker. */
+/* Hide marker chips when zoomed far out,
+except for the selected marker. */
 .situation-map.is-zoomed-out .marker:not(.is-selected) .marker-chip {
   display: none;
 }
 
-/* While drawing, markers don't block clicks on the map. */
+/* While drawing,
+markers don't block clicks on the map. */
 .situation-map.is-drawing .marker {
   pointer-events: none;
 }
@@ -796,7 +703,8 @@ button:disabled {
   color: var(--text-muted);
 }
 
-/* Severity: grey → amber → orange → rust, always paired with a text chip. */
+/* Severity: grey → amber → orange → rust,
+always paired with a text chip. */
 .swatch-severity-low { background: #8a8a8a; }
 .swatch-severity-medium { background: #e5a823; }
 .swatch-severity-high { background: #d9822b; }
@@ -826,82 +734,10 @@ button:disabled {
   border: 1px dashed var(--text);
 }
 
-/* ---------------------------------------------------------------- Field reports tab */
-
-.reports-tab {
-  position: absolute;
-  top: calc(var(--margin) * 2 + var(--top-bar-height) + 8px);
-  right: var(--margin);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 44px;
-  padding: 12px 0;
-  background: var(--surface);
-  border: 0;
-  border-radius: var(--radius);
-  z-index: 2;
-}
-
-.reports-tab-title {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  font-size: var(--size-secondary);
-  color: var(--text-muted);
-}
-
-.reports-tab-count,
-.reports-tab-alert {
-  min-width: 22px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  text-align: center;
-  background: var(--selected);
-}
-
-.reports-tab-alert {
-  background: var(--alert);
-  color: #000000;
-}
-
 .panel-compact {
   width: 280px;
   bottom: auto;
   max-height: calc(100% - var(--top-bar-height) - 80px);
-}
-
-.compact-row {
-  display: grid;
-  grid-template-columns: 12px 1fr auto auto;
-  align-items: center;
-  gap: 8px;
-  width: calc(100% + 16px);
-  margin: 0 -8px;
-  padding: 6px 8px;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  text-align: left;
-  font-size: var(--size-secondary);
-}
-
-.compact-row:hover { background: var(--surface-raised); }
-.compact-row.is-selected { background: var(--selected); }
-
-.compact-row .swatch { margin-top: 0; }
-
-.compact-row-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.compact-row-value {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---------------------------------------------------------------- Drawing and errors */

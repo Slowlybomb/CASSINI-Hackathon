@@ -4,26 +4,25 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KhersonStage, Position } from './api/types';
 import { useServerData } from './api/useServerData';
 import { loadEstimateFiles, loadScenario } from './data/load';
+import { REGION } from './data/region';
 import type { SituationSource } from './data/sources';
 import type { Scenario } from './data/types';
 import { addPoint, finish, isDrawing, undoPoint, type Draft, type Shape } from './editing/draft';
 import { LIVE_START_AFTER_MINUTES } from './feed/clock';
 import { estimatesSource } from './feed/estimatesSource';
-import { scenarioSource } from './feed/scenarioSource';
-import { stationsSource } from './feed/stations';
 import { useLiveFeed } from './feed/useLiveFeed';
 import { basemapsFor, resolveBasemap, type BasemapId } from './map/basemaps';
 import { focusBounds, SituationMap, type FocusRequest, type Selection } from './map/SituationMap';
-import { AlertToast } from './panels/AlertToast';
 import { CreditLine } from './panels/CreditLine';
 import { DetailsPanel } from './panels/DetailsPanel';
 import { DrawingBar } from './panels/DrawingBar';
 import { KeyPrompt } from './panels/KeyPrompt';
 import { AlertDialog } from './alerts/AlertDialog';
 import { messageAbout } from './alerts/alertMessage';
-import { FieldReports } from './panels/FieldReports';
 import { SituationPanel } from './panels/SituationPanel';
 import { TopBar } from './panels/TopBar';
+
+const KAKHOVKA_SURVEY = 'ICEYE_20230607_FloodExtent_KhersonskaOblast_UKR';
 
 interface Loaded {
   scenario: Scenario;
@@ -37,8 +36,9 @@ function load(): Loaded | Error {
     const scenario = loadScenario();
     const estimateFiles = loadEstimateFiles();
     const estimatesConfigured = Object.keys(estimateFiles).length > 0;
-    const sources = [scenarioSource(scenario), stationsSource()];
-    if (estimatesConfigured) sources.push(estimatesSource(estimateFiles));
+    // The flood, refuges and incidents come from the SAOL server; this feed only
+    // replays AI estimate files bundled in web/data/estimates/.
+    const sources = estimatesConfigured ? [estimatesSource(estimateFiles)] : [];
     // The live incident clock starts just after the scenario's latest update.
     const latest = scenario.stages.closure.updatedAt.getTime();
     return { scenario, sources, estimatesConfigured, liveStart: new Date(latest + LIVE_START_AFTER_MINUTES * 60_000) };
@@ -63,25 +63,26 @@ export function App() {
 function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded) {
   const feed = useLiveFeed(sources, liveStart);
   const server = useServerData();
+  const historyTime = feed.inHistory ? feed.viewTime : null;
   const situation = useMemo(() => {
-    if (feed.inHistory) return feed.situation;
-    // An imported copy of the bundled survey supersedes its demo outline.
-    const features = new Map([...feed.situation.features, ...server.scenario, ...server.estimates]
+    // Flood areas come from the server. Looking back, show those observed by then.
+    const floods = historyTime
+      ? server.floods.filter((flood) => flood.observedAt && flood.observedAt <= historyTime)
+      : server.floods;
+    // "Data as of": the latest of the feed and the flood observations.
+    const updatedAt = [feed.situation.updatedAt, ...floods.map((flood) => flood.observedAt)]
+      .reduce<Date | null>((latest, time) => (time && (!latest || time > latest) ? time : latest), null);
+    if (historyTime) return { ...feed.situation, updatedAt, features: [...feed.situation.features, ...floods] };
+    // The regional import and the exercise's Kherson extract can contain the same survey.
+    const regionalSurvey = floods.find((flood) => flood.source.includes(KAKHOVKA_SURVEY));
+    const exerciseFeatures = server.scenario.filter((feature) => !(
+      regionalSurvey && feature.kind === 'flood' && feature.source.includes(KAKHOVKA_SURVEY) &&
+      feature.observedAt?.getTime() === regionalSurvey.observedAt?.getTime()
+    ));
+    const features = new Map([...feed.situation.features, ...exerciseFeatures, ...server.estimates]
       .map((feature) => [feature.id, feature]));
-    const floods = server.floods.map((flood) => {
-      const bundled = [...features.values()].find((feature) =>
-        scenario.features.has(feature.id) && feature.kind === 'flood' &&
-        feature.source === flood.source && feature.observedAt?.getTime() === flood.observedAt?.getTime() &&
-        JSON.stringify(feature.geometry) === JSON.stringify(flood.geometry),
-      );
-      if (!bundled) return flood;
-      features.delete(bundled.id);
-      return { ...flood, properties: { ...flood.properties,
-        attribution: flood.properties.attribution ?? bundled.properties.attribution ?? scenario.manifest.dataAttribution,
-      } };
-    });
-    return { ...feed.situation, features: [...features.values(), ...floods] };
-  }, [feed.inHistory, feed.situation, scenario, server.floods, server.scenario, server.estimates]);
+    return { ...feed.situation, updatedAt, features: [...features.values(), ...floods] };
+  }, [historyTime, feed.situation, server.floods, server.scenario, server.estimates]);
 
   const basemaps = useMemo(() => basemapsFor(scenario.manifest), [scenario]);
   const [basemap, setBasemap] = useState(() => basemaps.find((b) => b.id === 'satellite') ?? basemaps[0] ?? null);
@@ -105,12 +106,11 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [terrain, setTerrain] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [reportsOpen, setReportsOpen] = useState(false);
   const [situationOpen, setSituationOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
   const [publishingReplay, setPublishingReplay] = useState(false);
 
-  const focusScenario = () => setFocus({ type: 'area', bounds: scenario.manifest.bounds });
+  const focusScenario = () => setFocus({ type: 'area', bounds: REGION.bounds });
 
   const publishReplay = async (stage: KhersonStage) => {
     setPublishingReplay(true);
@@ -118,7 +118,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
       if (await server.setKhersonStage(stage)) {
         feed.goLive();
         setSelection(null);
-        if (stage === 'initial') focusScenario();
+        if (stage === 'initial') setFocus({ type: 'area', bounds: scenario.manifest.bounds });
       }
     } finally {
       setPublishingReplay(false);
@@ -132,7 +132,6 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
       setFocus({ type: 'area', bounds });
       if (window.matchMedia('(max-width: 760px)').matches) {
         setSituationOpen(false);
-        setReportsOpen(false);
       }
     }
   };
@@ -159,14 +158,11 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
   for (const feature of situation.features) {
     if (feature.kind !== 'flood' && !feature.estimated) continue;
     if (typeof feature.properties.attribution === 'string') floodCredits.add(feature.properties.attribution);
-    else if (scenario.features.get(feature.id) === feature && scenario.manifest.dataAttribution) {
-      floodCredits.add(scenario.manifest.dataAttribution);
-    }
   }
   const editable = server.connection === 'online' && !server.locked;
 
   return (
-    <div className={`dashboard${reportsOpen ? ' has-field-reports' : ''}${situationOpen ? ' has-situation-panel' : ''}`}>
+    <div className={`dashboard${situationOpen ? ' has-situation-panel' : ''}`}>
       <SituationMap
         scenario={scenario}
         situation={situation}
@@ -177,7 +173,6 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         terrain={terrain}
         selection={selection}
         focus={focus}
-        reportsOpen={reportsOpen}
         onFocusScenario={focusScenario}
         onSelect={select}
         onMapClick={(position: Position) => setDraft((d) => (d ? addPoint(d, position) : d))}
@@ -188,8 +183,8 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         }}
       />
       <TopBar
-        title={scenario.manifest.title}
-        feed={feed}
+        title={REGION.name}
+        feed={{ ...feed, situation, historyFrom: earliestHistory(feed.historyFrom, server.floods) }}
         simulated={sources.some((s) => s.simulated)}
         basemaps={basemaps}
         basemapId={basemap?.id ?? null}
@@ -200,13 +195,12 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
           setTerrain(false);
           setFocus({ type: 'globe' });
         }}>Globe</button>
-        <button onClick={focusScenario}>{scenario.manifest.title}</button>
+        <button onClick={focusScenario}>{REGION.name}</button>
         <button aria-pressed={terrain} className={terrain ? 'is-selected' : undefined}
           onClick={() => setTerrain((enabled) => !enabled)}>3D Terrain</button>
       </div>
       <button className="situation-tab button-quiet" aria-expanded={situationOpen} onClick={() => {
         setSituationOpen(!situationOpen);
-        setReportsOpen(false);
       }}>Situation</button>
       <SituationPanel
         situation={situation}
@@ -226,14 +220,6 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         onUnlock={server.openKeyPrompt}
         onSendAlert={() => setAlertOpen(true)}
       />
-      <FieldReports
-        reports={situation.reports}
-        selection={selection}
-        open={reportsOpen}
-        onToggle={() => { setReportsOpen((o) => !o); setSituationOpen(false); }}
-        onSelect={select}
-      />
-      <AlertToast reports={situation.reports} live={!feed.inHistory} onSelect={(s) => { setReportsOpen(true); select(s); }} />
       {draft && isDrawing(draft) && (
         <DrawingBar
           draft={draft}
@@ -274,4 +260,12 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
       <CreditLine basemap={basemap?.attribution} data={[...floodCredits].join(' · ')} terrain={terrain} />
     </div>
   );
+}
+
+/** The history slider's start: the feed's, or the hour before the earliest flood observation if earlier. */
+function earliestHistory(feedStart: Date, floods: { observedAt: Date | null }[]): Date {
+  const times = floods.flatMap((flood) => (flood.observedAt ? [flood.observedAt.getTime()] : []));
+  if (times.length === 0) return feedStart;
+  const hour = Math.floor(Math.min(...times) / 3_600_000) * 3_600_000;
+  return new Date(Math.min(hour, feedStart.getTime()));
 }

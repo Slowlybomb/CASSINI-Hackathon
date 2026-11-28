@@ -39,7 +39,7 @@ export function useLiveFeed(sources: SituationSource[], liveStart: Date): LiveFe
   }, [liveStart]);
 
   const events = useMemo(() => mergeEvents(sources, liveTime), [sources, liveTime]);
-  const historyFrom = useMemo(() => historyStart(events.map((e) => e.at)), [events]);
+  const historyFrom = useMemo(() => historyStart(events.map((e) => e.at), liveStart), [events, liveStart]);
   const viewTime = historyTime ?? liveTime;
 
   // Keep the same situation object while nothing changes, so the map isn't redrawn every tick.

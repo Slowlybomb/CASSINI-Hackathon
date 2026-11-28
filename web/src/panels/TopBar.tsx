@@ -29,11 +29,7 @@ export function TopBar({ title, feed, simulated, basemaps, basemapId, onBasemap 
       </div>
 
       <div className="top-bar-live" role="group" aria-label="Live status and history">
-        {inHistory ? (
-          <span className="history-badge">History</span>
-        ) : (
-          <span className="live-badge" aria-label="Live"><span className="live-dot" />LIVE</span>
-        )}
+        {inHistory && <span className="history-badge">History</span>}
         <span className="clock" aria-live="off">{formatUtc(viewTime)}</span>
 
         <input

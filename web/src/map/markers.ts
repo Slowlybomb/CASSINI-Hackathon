@@ -1,9 +1,9 @@
-// HTML markers for point features and field stations.
+// HTML markers for point features, refuges and incidents.
 //
 // HTML markers work on every basemap, including the satellite style, which has no
 // map fonts for text labels. Each marker pairs its colour with a symbol or text.
 
-import type { FieldReport, ScenarioFeature } from '../data/types';
+import type { ScenarioFeature } from '../data/types';
 import { capitalise, INCIDENT_TYPE_LABELS, type Incident, type Refuge } from '../api/types';
 
 const ICONS: Record<string, string> = {
@@ -13,8 +13,6 @@ const ICONS: Record<string, string> = {
   closure: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6" y="10.5" width="12" height="3" fill="#fff"/></svg>',
   // Warning triangle for other incidents
   warning: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2z"/><rect x="11" y="9" width="2" height="6" fill="#fff"/><rect x="11" y="17" width="2" height="2" fill="#fff"/></svg>',
-  // Water drop for a field station
-  station: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2s-7 8-7 12a7 7 0 0 0 14 0c0-4-7-12-7-12z"/></svg>',
 };
 
 /** Marker element for a point feature: refuge, start, closure or another point hazard. */
@@ -42,17 +40,6 @@ export function featureMarker(feature: ScenarioFeature, selected: boolean): HTML
   return element;
 }
 
-/** Marker element for a field station, showing its latest reading. */
-export function stationMarker(report: FieldReport, selected: boolean): HTMLElement {
-  const element = document.createElement('button');
-  element.type = 'button';
-  const alert = report.threshold ? ' is-alert' : '';
-  element.className = `marker marker-station${alert}${selected ? ' is-selected' : ''}`;
-  element.setAttribute('aria-label', `${report.stationLabel}: ${report.waterLevelCm} cm`);
-  element.title = report.stationLabel;
-  element.innerHTML = `${ICONS.station}<span class="marker-chip">${report.waterLevelCm} cm</span>`;
-  return element;
-}
 
 function markerKind(feature: ScenarioFeature): string {
   return ['refuge', 'start', 'closure'].includes(feature.kind) ? feature.kind : 'other';
