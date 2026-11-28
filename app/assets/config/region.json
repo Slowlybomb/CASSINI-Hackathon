@@ -14,12 +14,5 @@
     46.73
   ],
   "minZoom": 12,
-  "maxZoom": 16,
-  "simulatedLocation": {
-    "position": [
-      32.5818,
-      46.6172
-    ],
-    "label": "Korabel"
-  }
+  "maxZoom": 16
 }

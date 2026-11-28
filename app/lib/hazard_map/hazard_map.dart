@@ -88,15 +88,35 @@ class _HazardMapState extends State<HazardMap>
 
   /// The area worth showing: the route, else every feature, else the region.
   LngLatBounds get _focusBounds {
-    final focus = widget.activeRoute == null
-        ? widget.features
-        : [widget.activeRoute!];
+    // Frame what people act on: the route, else refuges and incidents (and
+    // the user's position). Flood areas can cover the whole region, so they
+    // are framed only when nothing else is known.
+    final route = widget.activeRoute;
+    final places = widget.features.where((f) => f.kind != 'flood').toList();
+    final focus = route != null
+        ? [route]
+        : places.isNotEmpty
+        ? places
+        : widget.features;
     final points = [
       for (final feature in focus)
         for (final (lon, lat) in _positions(feature.geoJson['geometry']))
           Geographic(lon: lon, lat: lat),
     ];
-    return points.length < 2 ? _bounds : LngLatBounds.fromPoints(points);
+    if (points.isEmpty) return _bounds;
+    final distinct = {for (final p in points) (p.lon, p.lat)};
+    if (distinct.length == 1) {
+      // One place: show the streets around it rather than a single point.
+      final p = points.first;
+      const pad = 0.004;
+      return LngLatBounds(
+        longitudeWest: p.lon - pad,
+        latitudeSouth: p.lat - pad,
+        longitudeEast: p.lon + pad,
+        latitudeNorth: p.lat + pad,
+      );
+    }
+    return LngLatBounds.fromPoints(points);
   }
 
   static Iterable<(double, double)> _positions(Object? geometry) sync* {
