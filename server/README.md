@@ -1,0 +1,120 @@
+# SAOL server
+
+The API and database behind SAOL. Authorities create and update **refuges** and **incidents** in the [dashboard](../web/README.md). The [phone app](../app/README.md) downloads them and keeps them for offline use. This is the backend in the [system architecture](../README.md#system-architecture); field telemetry, data fusion and routing aren't part of it yet.
+
+- Node.js 24 or later runs the TypeScript files directly. There's no build step and no runtime dependencies.
+- The data is stored in SQLite, in `data/saol.db` (not committed).
+- **No authentication yet.** Anyone who can reach the server can change data. Only run it on a network you trust.
+
+## Run it
+
+```sh
+npm install     # type-checking tools only
+npm start       # http://localhost:8787, reachable from phones on the same Wi-Fi
+npm test
+npm run typecheck
+```
+
+On start, the server prints the address phones should use, for example `http://172.20.10.12:8787`. The first time, macOS may ask whether Node may accept incoming connections. Allow it.
+
+| Setting | Default |
+| --- | --- |
+| `PORT` | `8787` |
+| `HOST` | `0.0.0.0` (all network interfaces) |
+| `DB_PATH` | `server/data/saol.db` |
+
+## API
+
+Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/PLAN.md](../app/PLAN.md#data-handoff). Times are ISO 8601 UTC.
+
+| Method and path | Does |
+| --- | --- |
+| `GET /health` | `{ "ok": true, "revision": 12 }` |
+| `GET /refuges` | All refuges, as a FeatureCollection |
+| `POST /refuges` | Create: `{ "name", "position": [lon, lat], "capacity"?, "status"? }` → 201 Feature |
+| `GET /refuges/{id}` | One refuge |
+| `PATCH /refuges/{id}` | Change any of the fields above |
+| `DELETE /refuges/{id}` | 204 |
+| `GET /incidents?status=active` | Incidents: `active`, `resolved`, or all if `status` is omitted |
+| `POST /incidents` | Create: `{ "type", "title", "geometry", "severity"?, "status"?, "description"?, "reportedAt"? }` |
+| `GET` / `PATCH` / `DELETE /incidents/{id}` | As for refuges |
+| `GET /updates?since={revision}` | Everything changed after a revision, including deletions (see below) |
+| `GET /events` | Server-sent events: `change` with `{ "revision" }` after every write |
+
+Allowed values:
+
+- Refuge `status`: `open` (default), `full`, `closed`.
+- Incident `type`: `road_closure`, `bridge_closed`, `flooded_road`, `people_trapped`, `evacuation_needed`, `other`.
+- `severity`: `low`, `medium` (default), `high`, `critical`.
+- Incident `status`: `active` (default), `resolved`.
+- `geometry`: a GeoJSON `Point`, `LineString` (2 or more positions) or `Polygon` (one closed ring of 3 or more corners).
+
+Errors come back as `{ "error": "message" }` with HTTP 400, 404, 405 or 413.
+
+### Features sent to phones
+
+```json
+{
+  "type": "Feature",
+  "id": "0b6f…",
+  "geometry": { "type": "Point", "coordinates": [32.60275, 46.64032] },
+  "properties": {
+    "id": "0b6f…",
+    "kind": "closure",
+    "label": "Pankrativskyi Bridge closed",
+    "source": "SAOL authority dashboard",
+    "observedAt": "2026-11-28T14:09:12Z",
+    "simulated": false,
+    "incidentType": "bridge_closed",
+    "typeLabel": "Bridge closed",
+    "severity": "high",
+    "status": "active",
+    "description": "",
+    "createdAt": "2026-11-28T14:09:12Z",
+    "updatedAt": "2026-11-28T14:09:12Z",
+    "revision": 7
+  }
+}
+```
+
+| Record | `kind` | Geometry | Extra properties |
+| --- | --- | --- | --- |
+| Refuge | `refuge` | Point | `status`, `capacity` |
+| Road or bridge closure at a point | `closure` | Point | `incidentType`, `typeLabel`, `severity`, `status`, `description` |
+| Any other incident, or a closure drawn as a line or area | `incident` | Point, LineString or Polygon | as above |
+
+**Note for the phone app:** `refuge` and `closure` already pass the app's parser (`app/lib/flood_demo/flood_scenario.dart`). `kind: "incident"`, and the extra properties, need adding to the parser and to the data contract in `app/PLAN.md`.
+
+### Keeping a phone up to date
+
+1. On first connection, call `GET /updates?since=0` and store everything, plus the returned `revision`.
+2. Later, call `GET /updates?since=<stored revision>`:
+
+```json
+{
+  "revision": 15,
+  "refuges":   { "type": "FeatureCollection", "features": [ /* created or changed */ ] },
+  "incidents": { "type": "FeatureCollection", "features": [ /* created or changed, including resolved */ ] },
+  "deleted":   { "refuges": ["id", …], "incidents": ["id", …] }
+}
+```
+
+3. Replace stored features by `id`, remove the deleted IDs, and store the new `revision`. A resolved incident arrives as a change with `"status": "resolved"`, so hide it rather than delete it.
+
+Polling `updates` whenever the phone has a connection is enough. While online, a phone can also listen to `GET /events` and fetch updates as soon as a `change` arrives. Everything stays in the phone's local storage, so the last known refuges and incidents remain available offline.
+
+## Code layout
+
+```
+src/
+  main.ts        starts the server
+  http.ts        routes, request handling, event stream
+  store.ts       SQLite schema, reads and writes, change tracking
+  geojson.ts     records → shared GeoJSON features
+  validation.ts  request body checks
+  types.ts       record types and allowed values
+test/            node:test specs for the store and the HTTP API
+data/            the database file (not committed)
+```
+
+Every write takes the next value of one global revision counter. Deleted records are kept with `deletedAt` set, so `updates` can report deletions to phones that were offline.

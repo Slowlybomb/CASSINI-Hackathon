@@ -1,0 +1,20 @@
+{
+  "name": "saol-server",
+  "private": true,
+  "description": "SAOL API and database: refuges and incidents for the dashboard and the phone app.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node --watch src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

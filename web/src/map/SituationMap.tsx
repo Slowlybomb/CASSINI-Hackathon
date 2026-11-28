@@ -1,0 +1,254 @@
+// The full-window situation map.
+
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  MapLibreMap,
+  Marker,
+  NavigationControl,
+  type GeoJSONSource,
+  type MapLayerMouseEvent,
+  type MapMouseEvent,
+} from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import './worker';
+import type { Incident, Position, Refuge } from '../api/types';
+import type { Situation } from '../data/sources';
+import type { FieldReport, Scenario } from '../data/types';
+import { isDrawing, type Draft } from '../editing/draft';
+import { BLANK_STYLE, type Basemap } from './basemaps';
+import { boundsOf } from './geometry';
+import { addLayers, CLICKABLE_LAYERS, draftData, incidentData, situationData, type LayerData, type SourceId } from './layers';
+import { draftMarker, featureMarker, incidentMarker, refugeMarker, stationMarker } from './markers';
+
+export type Selection =
+  | { type: 'feature'; id: string }
+  | { type: 'station'; id: string }
+  | { type: 'refuge'; id: string }
+  | { type: 'incident'; id: string };
+
+/** A request to move the camera, e.g. after picking a row in a panel. */
+export interface FocusRequest {
+  bounds: [number, number, number, number];
+  nonce: number;
+}
+
+interface Props {
+  scenario: Scenario;
+  situation: Situation;
+  refuges: Refuge[];
+  incidents: Incident[];
+  draft: Draft | null;
+  basemap: Basemap | null;
+  selection: Selection | null;
+  focus: FocusRequest | null;
+  /** Space the side panels cover, so the camera frames the visible map. */
+  padding: { top: number; bottom: number; left: number; right: number };
+  onSelect(selection: Selection | null): void;
+  onMapClick(position: Position): void;
+  onFinishDraft(): void;
+  onMoveRefuge(id: string, position: Position): void;
+  onMoveIncident(id: string, position: Position): void;
+}
+
+// Below this zoom, marker chips are hidden so markers don't pile up.
+const CHIP_MIN_ZOOM = 13;
+
+export function SituationMap(props: Props) {
+  const { scenario, situation, refuges, incidents, draft, basemap, selection, focus } = props;
+  const container = useRef<HTMLDivElement>(null);
+  const map = useRef<MapLibreMap | null>(null);
+  const markers = useRef<Marker[]>([]);
+  const currentStyle = useRef(basemap?.style ?? BLANK_STYLE);
+
+  // Latest props for the map's event handlers, which are attached once.
+  const live = useRef(props);
+  live.current = props;
+
+  const selectedId = selection?.id ?? null;
+  const drawing = isDrawing(draft);
+  const situationLayer = useMemo(() => situationData(situation.features, selectedId), [situation.features, selectedId]);
+  const incidentLayer = useMemo(() => incidentData(incidents, selectedId), [incidents, selectedId]);
+  const draftLayer = useMemo(() => draftData(draft), [draft]);
+  const dataRef = useRef<LayerData>({ situation: situationLayer, incidents: incidentLayer, draft: draftLayer });
+  dataRef.current = { situation: situationLayer, incidents: incidentLayer, draft: draftLayer };
+
+  // Create the map once per scenario.
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const [west, south, east, north] = scenario.manifest.bounds;
+    const instance = new MapLibreMap({
+      container: element,
+      style: currentStyle.current,
+      bounds: [[west, south], [east, north]],
+      fitBoundsOptions: { padding: live.current.padding },
+      maxBounds: [[west - 0.1, south - 0.1], [east + 0.1, north + 0.1]],
+      attributionControl: false,  // the credit line shows attribution
+    });
+    instance.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
+
+    // Re-add the layers whenever a style finishes loading (including basemap switches).
+    instance.on('style.load', () => addLayers(instance, dataRef.current));
+
+    // Hide marker chips when zoomed far out.
+    const updateZoomClass = () => element.classList.toggle('is-zoomed-out', instance.getZoom() < CHIP_MIN_ZOOM);
+    instance.on('zoom', updateZoomClass);
+    updateZoomClass();
+
+    // Clicking a hazard or incident selects it (unless drawing).
+    for (const layer of CLICKABLE_LAYERS) {
+      instance.on('click', layer, (event: MapLayerMouseEvent) => {
+        if (isDrawing(live.current.draft)) return;
+        const id = event.features?.[0]?.properties?.id;
+        if (typeof id !== 'string') return;
+        live.current.onSelect({ type: layer.startsWith('incident') ? 'incident' : 'feature', id });
+      });
+      instance.on('mouseenter', layer, () => {
+        if (!isDrawing(live.current.draft)) instance.getCanvas().style.cursor = 'pointer';
+      });
+      instance.on('mouseleave', layer, () => {
+        if (!isDrawing(live.current.draft)) instance.getCanvas().style.cursor = '';
+      });
+    }
+
+    // While drawing, clicks add points and a double-click finishes a line or area.
+    instance.on('click', (event: MapMouseEvent) => {
+      if (isDrawing(live.current.draft)) live.current.onMapClick([event.lngLat.lng, event.lngLat.lat]);
+    });
+    instance.on('dblclick', (event: MapMouseEvent) => {
+      if (!isDrawing(live.current.draft)) return;
+      event.preventDefault();
+      live.current.onFinishDraft();
+    });
+
+    map.current = instance;
+    return () => {
+      instance.remove();
+      map.current = null;
+    };
+  }, [scenario]);
+
+  // Drawing mode: crosshair cursor, no double-click zoom, markers don't catch clicks.
+  // The class is set here rather than by React so the zoom class above isn't lost.
+  useEffect(() => {
+    const instance = map.current;
+    container.current?.classList.toggle('is-drawing', drawing);
+    if (!instance) return;
+    instance.getCanvas().style.cursor = drawing ? 'crosshair' : '';
+    if (drawing) instance.doubleClickZoom.disable();
+    else instance.doubleClickZoom.enable();
+  }, [drawing]);
+
+  // Switch basemap without moving the camera.
+  useEffect(() => {
+    const style = basemap?.style ?? BLANK_STYLE;
+    if (style === currentStyle.current) return;
+    currentStyle.current = style;
+    map.current?.setStyle(style);
+  }, [basemap]);
+
+  // Update each layer source when its data changes.
+  const setData = (id: SourceId) => {
+    const source = map.current?.getSource(id);
+    if (source && 'setData' in source) (source as GeoJSONSource).setData(dataRef.current[id]);
+  };
+  useEffect(() => setData('situation'), [situationLayer]);
+  useEffect(() => setData('incidents'), [incidentLayer]);
+  useEffect(() => setData('draft'), [draftLayer]);
+
+  // Rebuild the point markers when their data or the selection changes.
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance) return;
+    markers.current.forEach((marker) => marker.remove());
+    markers.current = [];
+
+    const add = (element: HTMLElement, position: Position, select: Selection | null, draggable = false) => {
+      if (select) {
+        element.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (!isDrawing(live.current.draft)) live.current.onSelect(select);
+        });
+      }
+      const marker = new Marker({ element, draggable }).setLngLat(position).addTo(instance);
+      markers.current.push(marker);
+      return marker;
+    };
+    const isSelected = (type: Selection['type'], id: string) => selection?.type === type && selection.id === id;
+
+    // Feed hazards at a point.
+    for (const feature of situation.features) {
+      if (feature.geometry.type !== 'Point') continue;
+      add(featureMarker(feature, isSelected('feature', feature.id)), feature.geometry.coordinates as Position, { type: 'feature', id: feature.id });
+    }
+
+    // One marker per field station, showing its latest reading.
+    const latest = new Map<string, FieldReport>();
+    for (const report of situation.reports) if (!latest.has(report.stationId)) latest.set(report.stationId, report);
+    for (const report of latest.values()) {
+      add(stationMarker(report, isSelected('station', report.stationId)), report.position, { type: 'station', id: report.stationId });
+    }
+
+    // Refuges and point incidents from the server: draggable to move them.
+    for (const refuge of refuges) {
+      const marker = add(refugeMarker(refuge, isSelected('refuge', refuge.id)), refuge.position, { type: 'refuge', id: refuge.id }, true);
+      marker.on('dragend', () => {
+        const { lng, lat } = marker.getLngLat();
+        live.current.onMoveRefuge(refuge.id, [lng, lat]);
+      });
+    }
+    for (const incident of incidents) {
+      if (incident.status !== 'active' || incident.geometry.type !== 'Point') continue;
+      const marker = add(incidentMarker(incident, isSelected('incident', incident.id)), incident.geometry.coordinates, { type: 'incident', id: incident.id }, true);
+      marker.on('dragend', () => {
+        const { lng, lat } = marker.getLngLat();
+        live.current.onMoveIncident(incident.id, [lng, lat]);
+      });
+    }
+
+    // Unsaved refuge or point incident.
+    if (draft?.kind === 'refuge' && draft.position) add(draftMarker('refuge'), draft.position, null);
+    if (draft?.kind === 'incident' && draft.shape === 'Point' && draft.points[0]) add(draftMarker('incident'), draft.points[0], null);
+  }, [situation, refuges, incidents, draft, selection]);
+
+  // Fly to a requested area.
+  useEffect(() => {
+    if (!focus || !map.current) return;
+    const [west, south, east, north] = focus.bounds;
+    map.current.fitBounds([[west, south], [east, north]], { padding: live.current.padding, maxZoom: 15, duration: 800 });
+  }, [focus]);
+
+  return <div ref={container} className="situation-map" />;
+}
+
+/** Bounds to focus on for a selection. */
+export function focusBounds(
+  situation: Situation,
+  refuges: Refuge[],
+  incidents: Incident[],
+  selection: Selection,
+): [number, number, number, number] | null {
+  const around = ([lon, lat]: Position): [number, number, number, number] =>
+    [lon - 0.004, lat - 0.003, lon + 0.004, lat + 0.003];
+
+  switch (selection.type) {
+    case 'feature': {
+      const feature = situation.features.find((f) => f.id === selection.id);
+      if (!feature) return null;
+      return feature.geometry.type === 'Point' ? around(feature.geometry.coordinates as Position) : boundsOf(feature.geometry);
+    }
+    case 'station': {
+      const report = situation.reports.find((r) => r.stationId === selection.id);
+      return report ? around(report.position) : null;
+    }
+    case 'refuge': {
+      const refuge = refuges.find((r) => r.id === selection.id);
+      return refuge ? around(refuge.position) : null;
+    }
+    case 'incident': {
+      const incident = incidents.find((i) => i.id === selection.id);
+      if (!incident) return null;
+      return incident.geometry.type === 'Point' ? around(incident.geometry.coordinates) : boundsOf(incident.geometry);
+    }
+  }
+}

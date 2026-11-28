@@ -1,0 +1,110 @@
+// Calls to the SAOL API. The API answers with GeoJSON features in the shared format;
+// these functions turn them into the dashboard's Refuge and Incident records.
+
+import type { Feature, FeatureCollection } from 'geojson';
+import type { Incident, IncidentFields, IncidentGeometry, Position, Refuge, RefugeFields } from './types';
+
+/** Base path of the API. The dev server forwards it to server/ (see vite.config.ts). */
+export const API_BASE = '/api/v1';
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Refuges
+// ---------------------------------------------------------------------------
+
+export async function listRefuges(): Promise<Refuge[]> {
+  const body = await request<FeatureCollection>('GET', '/refuges');
+  return body.features.map(refugeFrom);
+}
+
+export async function createRefuge(fields: RefugeFields): Promise<Refuge> {
+  return refugeFrom(await request<Feature>('POST', '/refuges', fields));
+}
+
+export async function updateRefuge(id: string, changes: Partial<RefugeFields>): Promise<Refuge> {
+  return refugeFrom(await request<Feature>('PATCH', `/refuges/${id}`, changes));
+}
+
+export async function deleteRefuge(id: string): Promise<void> {
+  await request('DELETE', `/refuges/${id}`);
+}
+
+// ---------------------------------------------------------------------------
+// Incidents
+// ---------------------------------------------------------------------------
+
+export async function listIncidents(): Promise<Incident[]> {
+  const body = await request<FeatureCollection>('GET', '/incidents');
+  return body.features.map(incidentFrom);
+}
+
+export async function createIncident(fields: IncidentFields): Promise<Incident> {
+  return incidentFrom(await request<Feature>('POST', '/incidents', fields));
+}
+
+export async function updateIncident(id: string, changes: Partial<IncidentFields>): Promise<Incident> {
+  return incidentFrom(await request<Feature>('PATCH', `/incidents/${id}`, changes));
+}
+
+export async function deleteIncident(id: string): Promise<void> {
+  await request('DELETE', `/incidents/${id}`);
+}
+
+// ---------------------------------------------------------------------------
+// Conversion from the shared feature format
+// ---------------------------------------------------------------------------
+
+export function refugeFrom(feature: Feature): Refuge {
+  const p = feature.properties ?? {};
+  return {
+    id: String(p.id),
+    name: String(p.label),
+    position: (feature.geometry as unknown as { coordinates: Position }).coordinates,
+    capacity: typeof p.capacity === 'number' ? p.capacity : null,
+    status: p.status,
+    updatedAt: String(p.updatedAt),
+  };
+}
+
+export function incidentFrom(feature: Feature): Incident {
+  const p = feature.properties ?? {};
+  return {
+    id: String(p.id),
+    type: p.incidentType,
+    severity: p.severity,
+    status: p.status,
+    title: String(p.label),
+    description: String(p.description ?? ''),
+    geometry: feature.geometry as IncidentGeometry,
+    reportedAt: String(p.observedAt),
+    updatedAt: String(p.updatedAt),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'Cannot reach the SAOL server. Is it running (cd server && npm start)?');
+  }
+  const text = await response.text();
+  const json = text ? JSON.parse(text) : null;
+  if (!response.ok) throw new ApiError(response.status, json?.error ?? `Server answered ${response.status}`);
+  return json as T;
+}

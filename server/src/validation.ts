@@ -1,0 +1,149 @@
+// Checks request bodies before they reach the database.
+
+import {
+  INCIDENT_STATUSES,
+  INCIDENT_TYPES,
+  REFUGE_STATUSES,
+  SEVERITIES,
+  type IncidentGeometry,
+  type IncidentInput,
+  type Position,
+  type RefugeInput,
+} from './types.ts';
+
+/** A request body that can't be accepted. Sent to the client as HTTP 400. */
+export class InvalidInput extends Error {}
+
+const MAX_TEXT = 2000;
+
+/** A full refuge for POST. */
+export function refugeInput(body: unknown): RefugeInput {
+  const b = object(body);
+  return {
+    name: text(b.name, 'name', 120),
+    position: position(b.position, 'position'),
+    capacity: b.capacity === undefined ? null : capacity(b.capacity),
+    status: b.status === undefined ? 'open' : oneOf(b.status, REFUGE_STATUSES, 'status'),
+  };
+}
+
+/** Changed refuge fields for PATCH. */
+export function refugePatch(body: unknown): Partial<RefugeInput> {
+  const b = object(body);
+  const patch: Partial<RefugeInput> = {};
+  if (b.name !== undefined) patch.name = text(b.name, 'name', 120);
+  if (b.position !== undefined) patch.position = position(b.position, 'position');
+  if (b.capacity !== undefined) patch.capacity = capacity(b.capacity);
+  if (b.status !== undefined) patch.status = oneOf(b.status, REFUGE_STATUSES, 'status');
+  return nonEmpty(patch);
+}
+
+/** A full incident for POST. */
+export function incidentInput(body: unknown): IncidentInput {
+  const b = object(body);
+  return {
+    type: oneOf(b.type, INCIDENT_TYPES, 'type'),
+    severity: b.severity === undefined ? 'medium' : oneOf(b.severity, SEVERITIES, 'severity'),
+    status: b.status === undefined ? 'active' : oneOf(b.status, INCIDENT_STATUSES, 'status'),
+    title: text(b.title, 'title', 160),
+    description: b.description === undefined ? '' : text(b.description, 'description', MAX_TEXT, true),
+    geometry: geometry(b.geometry),
+    ...(b.reportedAt === undefined ? {} : { reportedAt: timestamp(b.reportedAt, 'reportedAt') }),
+  };
+}
+
+/** Changed incident fields for PATCH. */
+export function incidentPatch(body: unknown): Partial<IncidentInput> {
+  const b = object(body);
+  const patch: Partial<IncidentInput> = {};
+  if (b.type !== undefined) patch.type = oneOf(b.type, INCIDENT_TYPES, 'type');
+  if (b.severity !== undefined) patch.severity = oneOf(b.severity, SEVERITIES, 'severity');
+  if (b.status !== undefined) patch.status = oneOf(b.status, INCIDENT_STATUSES, 'status');
+  if (b.title !== undefined) patch.title = text(b.title, 'title', 160);
+  if (b.description !== undefined) patch.description = text(b.description, 'description', MAX_TEXT, true);
+  if (b.geometry !== undefined) patch.geometry = geometry(b.geometry);
+  if (b.reportedAt !== undefined) patch.reportedAt = timestamp(b.reportedAt, 'reportedAt');
+  return nonEmpty(patch);
+}
+
+// ---------------------------------------------------------------------------
+// Field checks
+// ---------------------------------------------------------------------------
+
+function object(value: unknown): Record<string, unknown> {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  throw new InvalidInput('Expected a JSON object');
+}
+
+function nonEmpty<T extends object>(patch: T): T {
+  if (Object.keys(patch).length === 0) throw new InvalidInput('Nothing to change');
+  return patch;
+}
+
+function text(value: unknown, field: string, max: number, allowEmpty = false): string {
+  if (typeof value !== 'string') throw new InvalidInput(`${field} must be text`);
+  const trimmed = value.trim();
+  if (!allowEmpty && trimmed === '') throw new InvalidInput(`${field} must not be empty`);
+  if (trimmed.length > max) throw new InvalidInput(`${field} must be at most ${max} characters`);
+  return trimmed;
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
+  if (typeof value === 'string' && (allowed as readonly string[]).includes(value)) return value as T;
+  throw new InvalidInput(`${field} must be one of: ${allowed.join(', ')}`);
+}
+
+function capacity(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1_000_000) return value;
+  throw new InvalidInput('capacity must be a whole number of people, or null');
+}
+
+function position(value: unknown, field: string): Position {
+  if (
+    Array.isArray(value) && value.length === 2 &&
+    value.every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+    Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90
+  ) {
+    return [round(value[0]), round(value[1])];
+  }
+  throw new InvalidInput(`${field} must be [longitude, latitude]`);
+}
+
+function geometry(value: unknown): IncidentGeometry {
+  const g = object(value);
+  const coordinates = g.coordinates;
+  switch (g.type) {
+    case 'Point':
+      return { type: 'Point', coordinates: position(coordinates, 'geometry.coordinates') };
+    case 'LineString': {
+      if (!Array.isArray(coordinates) || coordinates.length < 2) {
+        throw new InvalidInput('A line needs at least 2 positions');
+      }
+      return { type: 'LineString', coordinates: coordinates.map((p) => position(p, 'geometry.coordinates')) };
+    }
+    case 'Polygon': {
+      if (!Array.isArray(coordinates) || coordinates.length !== 1 || !Array.isArray(coordinates[0])) {
+        throw new InvalidInput('An area needs one outer ring');
+      }
+      const ring = (coordinates[0] as unknown[]).map((p) => position(p, 'geometry.coordinates'));
+      if (ring.length < 4) throw new InvalidInput('An area needs at least 3 corners');
+      const [first, last] = [ring[0], ring[ring.length - 1]];
+      if (first[0] !== last[0] || first[1] !== last[1]) throw new InvalidInput('An area ring must be closed');
+      return { type: 'Polygon', coordinates: [ring] };
+    }
+    default:
+      throw new InvalidInput('geometry must be a Point, LineString or Polygon');
+  }
+}
+
+function timestamp(value: unknown, field: string): string {
+  if (typeof value === 'string' && value.endsWith('Z') && value.includes('T') && !Number.isNaN(Date.parse(value))) {
+    return value;
+  }
+  throw new InvalidInput(`${field} must be an ISO 8601 UTC time, e.g. 2023-06-07T16:30:00Z`);
+}
+
+function round(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}

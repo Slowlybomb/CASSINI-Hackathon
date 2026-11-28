@@ -1,0 +1,77 @@
+/*
+  Visual language for the SAOL dashboard, adapted from app/DESIGN.md for desktop.
+  Monochrome overlays; colour is reserved for hazards on the map and their chips.
+*/
+
+:root {
+  /* Surfaces and text */
+  --surface: rgba(14, 14, 14, 0.92);        /* #0E0E0E at ~92% */
+  --surface-solid: #0e0e0e;
+  --surface-raised: #1a1a1a;
+  --selected: #3a3a3a;
+  --divider: rgba(255, 255, 255, 0.08);
+  --text: #f2f2f2;
+  --text-muted: #a8a8a8;
+  --primary-bg: #ffffff;
+  --primary-text: #000000;
+
+  /* Hazard and map colours (DESIGN.md "Map element" table) */
+  --flood: #2265a4;
+  --closure: #ae3327;
+  --route: #111111;
+  --estimate: #c8a2ff;      /* model estimates: never the same as observed data */
+  --other-hazard: #d9822b;  /* hazard kinds outside the contract, e.g. fire or smoke */
+  --alert: #e5a823;         /* field readings above an alert level */
+
+  /* Provenance chips */
+  --chip-observed: #2a4f73;
+  --chip-simulated: #4a4a4a;
+  --chip-estimate: #4b3a66;
+
+  /* Type: system font, a step up from the phone sizes */
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --size-title: 18px;
+  --size-heading: 15px;
+  --size-body: 14px;
+  --size-secondary: 12px;
+  --size-credit: 10px;
+
+  /* Layout */
+  --margin: 12px;
+  --radius: 10px;
+  --panel-width: 320px;
+  --top-bar-height: 56px;
+  --touch: 36px;            /* minimum control size with a mouse */
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--surface-solid);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--size-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}

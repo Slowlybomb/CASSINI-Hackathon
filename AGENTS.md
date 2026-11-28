@@ -8,6 +8,8 @@ This guidance applies across the repository.
 - [app/](app/) is the Flutter workspace. Keep Dart code in `app/lib/`, runtime assets in `app/assets/`, tests in `app/test/`, and iOS runner configuration in `app/ios/`. Register runtime assets in `app/pubspec.yaml` and commit `app/pubspec.lock`.
 - [app/PLAN.md](app/PLAN.md) contains the current mobile app plan, work assignments, data handoff, and acceptance checks.
 - [app/DESIGN.md](app/DESIGN.md) defines the mobile app's layout, map symbols, accessibility, and offline states.
+- [web/](web/) is the emergency management dashboard for authorities (React, TypeScript, Vite, MapLibre). It reads the scenario files from `app/assets/` and never copies them. Run `npm test` and `npm run build` from `web/` for dashboard changes.
+- [server/](server/) is the SAOL API and SQLite database for refuges and incidents, used by the dashboard and the phone app. It runs TypeScript directly on Node.js 24 or later. Run `npm test` and `npm run typecheck` from `server/` for server changes, and update its README when the API changes.
 
 ## Development rules
 

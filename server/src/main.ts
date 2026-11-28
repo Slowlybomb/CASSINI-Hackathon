@@ -1,0 +1,45 @@
+// Starts the SAOL API.
+//
+//   npm start                     listens on all interfaces, port 8787
+//   PORT=9000 npm start           another port
+//   DB_PATH=/tmp/x.db npm start   another database file
+
+import { mkdirSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApi } from './http.ts';
+import { Store } from './store.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const port = Number(process.env.PORT ?? 8787);
+const host = process.env.HOST ?? '0.0.0.0';  // reachable from phones on the same Wi-Fi
+const dbPath = resolve(process.env.DB_PATH ?? `${here}/../data/saol.db`);
+
+mkdirSync(dirname(dbPath), { recursive: true });
+const store = new Store(dbPath);
+const server = createApi(store);
+
+server.listen(port, host, () => {
+  console.log(`SAOL API on port ${port} (database ${dbPath})`);
+  console.log(`  This Mac:      http://localhost:${port}/api/v1/health`);
+  for (const address of lanAddresses()) {
+    console.log(`  Phones on Wi-Fi: http://${address}:${port}/api/v1/health`);
+  }
+});
+
+function shutdown(): void {
+  server.close(() => {
+    store.close();
+    process.exit(0);
+  });
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+function lanAddresses(): string[] {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter((a) => a && a.family === 'IPv4' && !a.internal)
+    .map((a) => a!.address);
+}

@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+import { Store } from '../src/store.ts';
+import type { IncidentInput } from '../src/types.ts';
+
+const bridge: IncidentInput = {
+  type: 'bridge_closed',
+  severity: 'high',
+  status: 'active',
+  title: 'Pankrativskyi Bridge closed',
+  description: 'Water over the deck',
+  geometry: { type: 'Point', coordinates: [32.60275, 46.64032] },
+};
+
+describe('Store', () => {
+  let store: Store;
+  beforeEach(() => { store = new Store(':memory:'); });
+
+  it('creates, updates and lists refuges', () => {
+    const refuge = store.createRefuge({ name: 'School No. 12', position: [32.61, 46.64], capacity: 400, status: 'open' });
+    assert.equal(store.listRefuges().length, 1);
+    const updated = store.updateRefuge(refuge.id, { status: 'full' });
+    assert.equal(updated?.status, 'full');
+    assert.equal(updated?.capacity, 400);
+    assert.ok((updated?.revision ?? 0) > refuge.revision);
+  });
+
+  it('hides deleted records from lists but reports them as changes', () => {
+    const refuge = store.createRefuge({ name: 'Gym', position: [32.6, 46.6], capacity: null, status: 'open' });
+    const before = store.revision();
+    assert.equal(store.deleteRefuge(refuge.id), true);
+    assert.equal(store.listRefuges().length, 0);
+    assert.equal(store.getRefuge(refuge.id), null);
+    const changes = store.changesSince(before);
+    assert.equal(changes.refuges.length, 1);
+    assert.ok(changes.refuges[0].deletedAt);
+    assert.equal(store.deleteRefuge(refuge.id), false);
+  });
+
+  it('returns only what changed after a revision', () => {
+    store.createRefuge({ name: 'A', position: [32.6, 46.6], capacity: null, status: 'open' });
+    const mark = store.revision();
+    const incident = store.createIncident(bridge);
+    const changes = store.changesSince(mark);
+    assert.equal(changes.refuges.length, 0);
+    assert.deepEqual(changes.incidents.map((i) => i.id), [incident.id]);
+    assert.equal(changes.revision, store.revision());
+  });
+
+  it('filters incidents by status and keeps geometry', () => {
+    const line = store.createIncident({
+      ...bridge, type: 'flooded_road', title: 'Flooded road',
+      geometry: { type: 'LineString', coordinates: [[32.6, 46.63], [32.61, 46.635]] },
+    });
+    store.createIncident(bridge);
+    store.updateIncident(line.id, { status: 'resolved' });
+    assert.equal(store.listIncidents('active').length, 1);
+    assert.equal(store.listIncidents('resolved')[0].geometry.type, 'LineString');
+    assert.equal(store.listIncidents().length, 2);
+  });
+
+  it('notifies on every write', () => {
+    const seen: number[] = [];
+    store.onChange = (revision) => seen.push(revision);
+    const refuge = store.createRefuge({ name: 'A', position: [32.6, 46.6], capacity: null, status: 'open' });
+    store.updateRefuge(refuge.id, { name: 'B' });
+    store.deleteRefuge(refuge.id);
+    assert.deepEqual(seen, [1, 2, 3]);
+  });
+});

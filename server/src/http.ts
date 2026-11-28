@@ -1,0 +1,178 @@
+// The HTTP API. See server/README.md for the endpoints.
+
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { collection, incidentFeature, refugeFeature } from './geojson.ts';
+import type { Store } from './store.ts';
+import { incidentInput, incidentPatch, InvalidInput, refugeInput, refugePatch } from './validation.ts';
+
+const API = '/api/v1';
+const MAX_BODY_BYTES = 1_000_000;
+const HEARTBEAT_MS = 25_000;
+
+type Handler = (request: IncomingMessage, url: URL, params: string[]) => Promise<Reply> | Reply;
+type Reply = { status: number; body?: unknown } | { stream: true };
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function createApi(store: Store): Server {
+  const streams = new Set<ServerResponse>();
+  store.onChange = (revision) => {
+    for (const response of streams) response.write(`event: change\ndata: ${JSON.stringify({ revision })}\n\n`);
+  };
+
+  // -------------------------------------------------------------------------
+  // Routes
+  // -------------------------------------------------------------------------
+
+  const routes: [string, RegExp, Handler][] = [
+    ['GET', /^\/health$/, () => ok({ ok: true, revision: store.revision() })],
+
+    // Refuges
+    ['GET', /^\/refuges$/, () => ok(collection(store.listRefuges().map(refugeFeature)))],
+    ['POST', /^\/refuges$/, async (req) => created(refugeFeature(store.createRefuge(refugeInput(await readJson(req)))))],
+    ['GET', /^\/refuges\/([\w-]+)$/, (_r, _u, [id]) => ok(refugeFeature(found(store.getRefuge(id))))],
+    ['PATCH', /^\/refuges\/([\w-]+)$/, async (req, _u, [id]) =>
+      ok(refugeFeature(found(store.updateRefuge(id, refugePatch(await readJson(req))))))],
+    ['DELETE', /^\/refuges\/([\w-]+)$/, (_r, _u, [id]) => (store.deleteRefuge(id) ? noContent() : notFound())],
+
+    // Incidents
+    ['GET', /^\/incidents$/, (_r, url) => ok(collection(store.listIncidents(statusFilter(url)).map(incidentFeature)))],
+    ['POST', /^\/incidents$/, async (req) => created(incidentFeature(store.createIncident(incidentInput(await readJson(req)))))],
+    ['GET', /^\/incidents\/([\w-]+)$/, (_r, _u, [id]) => ok(incidentFeature(found(store.getIncident(id))))],
+    ['PATCH', /^\/incidents\/([\w-]+)$/, async (req, _u, [id]) =>
+      ok(incidentFeature(found(store.updateIncident(id, incidentPatch(await readJson(req))))))],
+    ['DELETE', /^\/incidents\/([\w-]+)$/, (_r, _u, [id]) => (store.deleteIncident(id) ? noContent() : notFound())],
+
+    // Sync for phones: everything changed after a revision, including deletions.
+    ['GET', /^\/updates$/, (_r, url) => {
+      const since = Number(url.searchParams.get('since') ?? '0');
+      if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'since must be a revision number (0 or more)');
+      const changes = store.changesSince(since);
+      return ok({
+        revision: changes.revision,
+        refuges: collection(changes.refuges.filter((r) => !r.deletedAt).map(refugeFeature)),
+        incidents: collection(changes.incidents.filter((i) => !i.deletedAt).map(incidentFeature)),
+        deleted: {
+          refuges: changes.refuges.filter((r) => r.deletedAt).map((r) => r.id),
+          incidents: changes.incidents.filter((i) => i.deletedAt).map((i) => i.id),
+        },
+      });
+    }],
+
+    // Live notifications (server-sent events): "change" with the new revision.
+    ['GET', /^\/events$/, () => ({ stream: true })],
+  ];
+
+  // -------------------------------------------------------------------------
+  // Request handling
+  // -------------------------------------------------------------------------
+
+  const server = createServer(async (request, response) => {
+    setCors(response);
+    if (request.method === 'OPTIONS') return send(response, 204);
+
+    const url = new URL(request.url ?? '/', 'http://localhost');
+    if (!url.pathname.startsWith(API)) return send(response, 404, { error: 'Not found' });
+    const path = url.pathname.slice(API.length) || '/';
+
+    const matching = routes.filter(([, pattern]) => pattern.test(path));
+    const route = matching.find(([method]) => method === request.method);
+    if (!route) {
+      return matching.length > 0
+        ? send(response, 405, { error: `Use ${matching.map(([m]) => m).join(' or ')}` })
+        : send(response, 404, { error: 'Not found' });
+    }
+
+    try {
+      const params = (route[1].exec(path) ?? []).slice(1);
+      const reply = await route[2](request, url, params);
+      if ('stream' in reply) return openStream(request, response);
+      send(response, reply.status, reply.body);
+    } catch (error) {
+      if (error instanceof InvalidInput) return send(response, 400, { error: error.message });
+      if (error instanceof HttpError) return send(response, error.status, { error: error.message });
+      console.error(error);
+      send(response, 500, { error: 'Server error' });
+    }
+  });
+
+  function openStream(request: IncomingMessage, response: ServerResponse): void {
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    response.write(`event: hello\ndata: ${JSON.stringify({ revision: store.revision() })}\n\n`);
+    streams.add(response);
+    const heartbeat = setInterval(() => response.write(': keep-alive\n\n'), HEARTBEAT_MS);
+    request.on('close', () => {
+      clearInterval(heartbeat);
+      streams.delete(response);
+    });
+  }
+
+  server.on('close', () => {
+    for (const response of streams) response.end();
+    streams.clear();
+  });
+
+  return server;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const ok = (body: unknown): Reply => ({ status: 200, body });
+const created = (body: unknown): Reply => ({ status: 201, body });
+const noContent = (): Reply => ({ status: 204 });
+const notFound = (): Reply => ({ status: 404, body: { error: 'Not found' } });
+
+function found<T>(value: T | null): T {
+  if (value === null) throw new HttpError(404, 'Not found');
+  return value;
+}
+
+function statusFilter(url: URL): 'active' | 'resolved' | undefined {
+  const status = url.searchParams.get('status');
+  if (status === null || status === 'all') return undefined;
+  if (status === 'active' || status === 'resolved') return status;
+  throw new HttpError(400, 'status must be active, resolved or all');
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Request body too large');
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null');
+  } catch {
+    throw new InvalidInput('Request body must be JSON');
+  }
+}
+
+function setCors(response: ServerResponse): void {
+  response.setHeader('Access-Control-Allow-Origin', '*');
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+
+function send(response: ServerResponse, status: number, body?: unknown): void {
+  if (body === undefined) {
+    response.writeHead(status).end();
+    return;
+  }
+  const geo = typeof body === 'object' && body !== null && 'type' in body;
+  response.writeHead(status, { 'Content-Type': geo ? 'application/geo+json' : 'application/json' });
+  response.end(JSON.stringify(body));
+}

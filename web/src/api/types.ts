@@ -1,0 +1,70 @@
+// Refuges and incidents as the dashboard uses them, read from the SAOL API (server/).
+
+export type Position = [number, number];  // [longitude, latitude]
+
+export const REFUGE_STATUSES = ['open', 'full', 'closed'] as const;
+export type RefugeStatus = (typeof REFUGE_STATUSES)[number];
+
+export const INCIDENT_TYPES = [
+  'road_closure',
+  'bridge_closed',
+  'flooded_road',
+  'people_trapped',
+  'evacuation_needed',
+  'other',
+] as const;
+export type IncidentType = (typeof INCIDENT_TYPES)[number];
+
+export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+export const INCIDENT_STATUSES = ['active', 'resolved'] as const;
+export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
+
+export type IncidentGeometry =
+  | { type: 'Point'; coordinates: Position }
+  | { type: 'LineString'; coordinates: Position[] }
+  | { type: 'Polygon'; coordinates: Position[][] };
+
+export interface Refuge {
+  id: string;
+  name: string;
+  position: Position;
+  capacity: number | null;
+  status: RefugeStatus;
+  updatedAt: string;
+}
+
+export interface Incident {
+  id: string;
+  type: IncidentType;
+  severity: Severity;
+  status: IncidentStatus;
+  title: string;
+  description: string;
+  geometry: IncidentGeometry;
+  reportedAt: string;
+  updatedAt: string;
+}
+
+export type RefugeFields = Pick<Refuge, 'name' | 'position' | 'capacity' | 'status'>;
+export type IncidentFields = Pick<Incident, 'type' | 'severity' | 'status' | 'title' | 'description' | 'geometry'>;
+
+// ---------------------------------------------------------------------------
+// Labels
+// ---------------------------------------------------------------------------
+
+export const INCIDENT_TYPE_LABELS: Record<IncidentType, string> = {
+  road_closure: 'Road closure',
+  bridge_closed: 'Bridge closed',
+  flooded_road: 'Flooded road',
+  people_trapped: 'People trapped',
+  evacuation_needed: 'Evacuation needed',
+  other: 'Other',
+};
+
+export const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
+export function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
