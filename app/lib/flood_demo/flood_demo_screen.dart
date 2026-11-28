@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'feature_details.dart';
 import 'flood_demo_map.dart';
 import 'flood_scenario.dart';
 import 'flood_stage_store.dart';
+import 'replay_timeline.dart';
 
 class FloodDemoScreen extends StatefulWidget {
   const FloodDemoScreen({super.key});
@@ -15,6 +21,82 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
   late final Future<FloodScenario> _scenario = _loadScenario();
   FloodStage _stage = FloodStage.initial;
   bool _saving = false;
+  bool _showReport = false;
+  Timer? _reportTimer;
+
+  @override
+  void dispose() {
+    _reportTimer?.cancel();
+    super.dispose();
+  }
+
+  String _routeSummary(FloodScenario scenario, ScenarioStage stage) {
+    final distance = stage.route.distanceM;
+    if (distance == null) return '';
+    final previous = scenario.initial.route.distanceM;
+    final extra = stage == scenario.closure && previous != null
+        ? (distance - previous).round()
+        : 0;
+    return [
+      routeLength(distance),
+      if (extra > 0) '+$extra m to avoid the closure',
+    ].join(' · ');
+  }
+
+  Widget _reportBanner(ScenarioStage stage) {
+    final closure = stage.features.firstWhere((f) => f.kind == 'closure');
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        color: const Color(0xF20E0E0E),
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _showDetails([closure], stage.updatedAt),
+          child: Container(
+            decoration: const BoxDecoration(
+              border: Border(
+                left: BorderSide(color: Color(0xFFAE3327), width: 4),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  color: Color(0xFFF4B4A9),
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'New hazard report',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(closure.label, style: theme.textTheme.bodySmall),
+                      Text(
+                        '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(stage.updatedAt), alwaysUse24HourFormat: true)} UTC · '
+                        'simulated satellite relay',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<FloodScenario> _loadScenario() async {
     final scenario = await FloodScenario.load();
@@ -26,15 +108,34 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
     return scenario;
   }
 
-  Future<void> _changeStage(FloodScenario scenario) async {
+  Future<void> _changeStage(
+    FloodScenario scenario, [
+    FloodStage? target,
+  ]) async {
     if (_saving) return;
-    final next = _stage == FloodStage.initial
-        ? FloodStage.closure
-        : FloodStage.initial;
+    final next =
+        target ??
+        (_stage == FloodStage.initial
+            ? FloodStage.closure
+            : FloodStage.initial);
+    if (next == _stage) return;
     setState(() => _saving = true);
     try {
       await _store.save(scenario.id, next);
-      if (mounted) setState(() => _stage = next);
+      if (!mounted) return;
+      _reportTimer?.cancel();
+      setState(() {
+        _stage = next;
+        _showReport = next == FloodStage.closure;
+      });
+      if (next == FloodStage.closure) {
+        unawaited(HapticFeedback.heavyImpact());
+        _reportTimer = Timer(const Duration(seconds: 7), () {
+          if (mounted) setState(() => _showReport = false);
+        });
+      } else {
+        unawaited(HapticFeedback.lightImpact());
+      }
     } catch (error) {
       debugPrint('Could not save flood stage: $error');
       if (mounted) {
@@ -49,53 +150,39 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
     }
   }
 
-  String _timeLabel(DateTime date) {
-    final localizations = MaterialLocalizations.of(context);
-    final day = localizations.formatShortDate(date);
-    final time = localizations.formatTimeOfDay(
-      TimeOfDay.fromDateTime(date),
-      alwaysUse24HourFormat: true,
-    );
-    return '$day, $time UTC';
-  }
+  String _timeLabel(DateTime date) => formatUtc(context, date);
 
-  void _showDetails(List<ScenarioFeature> features) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final feature in features)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        feature.label,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(feature.source),
-                      Text(
-                        feature.observedAt == null
-                            ? 'Time unavailable'
-                            : 'Observed ${_timeLabel(feature.observedAt!)}',
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+  void _showDetails(
+    List<ScenarioFeature> features,
+    DateTime updatedAt, {
+    String? title,
+  }) =>
+      showFeatureDetails(context, features, updatedAt: updatedAt, title: title);
+
+  List<TimelineEvent> _timeline(FloodScenario scenario) {
+    final radar = scenario.initial.features
+        .where((f) => f.kind == 'flood' && f.observedAt != null)
+        .map((f) => f.observedAt!)
+        .where((time) => time.isBefore(scenario.initial.updatedAt))
+        .firstOrNull;
+    return [
+      if (radar != null)
+        TimelineEvent(
+          time: radar,
+          label: 'Radar pass',
+          color: const Color(0xFF2265A4),
         ),
+      TimelineEvent(
+        time: scenario.initial.updatedAt,
+        label: 'Route planned',
+        stage: FloodStage.initial,
       ),
-    );
+      TimelineEvent(
+        time: scenario.closure.updatedAt,
+        label: 'Closure report',
+        stage: FloodStage.closure,
+      ),
+    ];
   }
 
   @override
@@ -124,7 +211,9 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
         return FloodDemoMap(
           scenario: scenario,
           stage: stage,
-          onFeatureSelected: (feature) => _showDetails([feature]),
+          onFeatureSelected: (feature) =>
+              _showDetails([feature], stage.updatedAt),
+          banner: _showReport ? _reportBanner(stage) : null,
           header: Semantics(
             liveRegion: true,
             child: Column(
@@ -158,42 +247,71 @@ class _FloodDemoScreenState extends State<FloodDemoScreen> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          if (replayed && !compactCopy)
-                            Text(
-                              'Detour avoids the simulated bridge closure.',
-                              style: muted,
-                            ),
+                          if (_routeSummary(scenario, stage) case final summary
+                              when summary.isNotEmpty)
+                            Text(summary, style: muted),
                         ],
                       ),
                     ),
                     IconButton(
                       tooltip: 'Route and hazard details',
-                      onPressed: () => _showDetails([
-                        stage.route,
-                        ...stage.features.where(
-                          (feature) =>
-                              feature.kind != 'context' &&
-                              feature.kind != 'route',
+                      onPressed: () => _showDetails(
+                        [
+                          // Hazards first, then the way out.
+                          for (final kind in const [
+                            'closure',
+                            'flood',
+                            'refuge',
+                            'start',
+                          ])
+                            ...stage.features.where((f) => f.kind == kind),
+                        ]..insert(
+                          stage.features
+                              .where(
+                                (f) => f.kind == 'closure' || f.kind == 'flood',
+                              )
+                              .length,
+                          stage.route,
                         ),
-                      ]),
+                        stage.updatedAt,
+                        title: 'Route and hazards',
+                      ),
                       icon: const Icon(Icons.info_outline),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 6),
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                    backgroundColor: const Color(0xFFF2F2F2),
-                    foregroundColor: Colors.black,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: ReplayTimeline(
+                      events: _timeline(scenario),
+                      current: _stage,
+                      onSelect: _saving
+                          ? null
+                          : (target) => _changeStage(scenario, target),
+                    ),
                   ),
-                  onPressed: _saving ? null : () => _changeStage(scenario),
-                  icon: Icon(replayed ? Icons.restart_alt : Icons.play_arrow),
-                  label: Text(replayed ? 'Reset' : 'Replay flood update'),
-                ),
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        backgroundColor: const Color(0xFFF2F2F2),
+                        foregroundColor: Colors.black,
+                      ),
+                      onPressed: _saving ? null : () => _changeStage(scenario),
+                      icon: Icon(
+                        replayed ? Icons.restart_alt : Icons.play_arrow,
+                      ),
+                      label: Text(replayed ? 'Reset' : 'Replay'),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 4),
               Text(

@@ -12,7 +12,7 @@ The demo stays on the right bank (Kherson city). Kherson's Ostriv island has onl
 
 | Item | Value |
 | --- | --- |
-| Style | OpenFreeMap "Liberty", `https://tiles.openfreemap.org/styles/liberty` |
+| Style | OpenFreeMap "Positron", `https://tiles.openfreemap.org/styles/positron` (a muted grey style, so the route and hazards stand out) |
 | Attribution | OpenFreeMap © OpenMapTiles Data from OpenStreetMap |
 | Offline use | **Allowed.** Checked 2026-11-28 against the [OpenFreeMap terms](https://openfreemap.org/tos/). Apps may let users download areas for offline use if each download is at most 3,000 tiles and 50 MB, uses at most 4 parallel requests, and sends a unique User-Agent identifying the app. The iOS app routes all map requests through `ios/Runner/MapNetworkProtocol.swift`, which sends an app User-Agent and runs at most 4 requests at once (measured peak: 4 in the simulator). This region is about 240 vector tiles (zoom 12–14, the source's maximum; higher zooms are drawn from z14 data). |
 | Bounds | W 32.45, S 46.56, E 32.75, N 46.73 (about 23 × 19 km: Kherson city, Ostriv, Korabel and the left-bank floodplain opposite) |

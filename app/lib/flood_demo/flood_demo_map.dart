@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +21,7 @@ class FloodDemoMap extends StatefulWidget {
     required this.onFeatureSelected,
     required this.header,
     required this.routePanel,
+    this.banner,
   });
 
   final FloodScenario scenario;
@@ -27,11 +30,15 @@ class FloodDemoMap extends StatefulWidget {
   final Widget header;
   final Widget routePanel;
 
+  /// Shown under the top panel, for example after a hazard report arrives.
+  final Widget? banner;
+
   @override
   State<FloodDemoMap> createState() => _FloodDemoMapState();
 }
 
-class _FloodDemoMapState extends State<FloodDemoMap> {
+class _FloodDemoMapState extends State<FloodDemoMap>
+    with SingleTickerProviderStateMixin {
   static const _schematicStyle = '''
     {"version":8,"sources":{},"layers":[
       {"id":"ground","type":"background","paint":{"background-color":"#1a1a1a"}}
@@ -60,6 +67,20 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
   ]);
   late List<Layer> _layers = _scenarioLayers();
 
+  // Draws a newly selected route along its length. The animated line lives in
+  // its own style source so each frame sends only the route, not the flood.
+  static const _drawSource = 'saol-route-draw';
+  static const _drawLayers = ['saol-route-draw-casing', 'saol-route-draw-line'];
+  late final _draw = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  )..addListener(_onDrawTick);
+  StyleController? _drawStyle;
+  List<(double, double)> _drawPoints = const [];
+  List<double> _drawLengths = const [];
+  bool _drawSending = false;
+  bool _hideActiveRoute = false;
+
   /// Basemaps that failed to open in this session.
   final _failed = <_MapMode>{};
 
@@ -70,6 +91,10 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
   double? _progress;
   Timer? _styleTimeout;
   double _attributionBottom = 0;
+
+  /// Whether the phone has any network interface. Airplane mode reports none.
+  bool _online = true;
+  StreamSubscription<List<ConnectivityResult>>? _connectivity;
 
   FloodScenario get _scenario => widget.scenario;
 
@@ -116,18 +141,165 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
     super.initState();
     _style = _styleFor(_MapMode.map);
     unawaited(_checkRegions());
+    final connectivity = Connectivity();
+    _connectivity = connectivity.onConnectivityChanged.listen(_onConnectivity);
+    connectivity.checkConnectivity().then(_onConnectivity).catchError((
+      Object error,
+    ) {
+      debugPrint('Could not read connectivity: $error');
+    });
   }
 
   @override
   void didUpdateWidget(covariant FloodDemoMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stage != widget.stage) _layers = _scenarioLayers();
+    if (oldWidget.stage == widget.stage) return;
+    if (oldWidget.stage.route != widget.stage.route &&
+        _controller?.style != null &&
+        !_openingStyle) {
+      unawaited(_startRouteDraw());
+    } else {
+      _layers = _scenarioLayers();
+    }
+  }
+
+  Future<void> _startRouteDraw() async {
+    await _removeDrawLayers();
+    final style = _controller?.style;
+    if (!mounted) return;
+    if (style == null) {
+      setState(() => _layers = _scenarioLayers());
+      return;
+    }
+    final points = [
+      for (final p in _geometry<LineString>(
+        widget.stage.route,
+      ).geometry!.chain.positions)
+        (p.x, p.y),
+    ];
+    // Cumulative length in roughly metric units, scaled for longitude.
+    final scale = math.cos(points.first.$2 * math.pi / 180);
+    final lengths = <double>[0];
+    for (var i = 1; i < points.length; i++) {
+      final dx = (points[i].$1 - points[i - 1].$1) * scale;
+      final dy = points[i].$2 - points[i - 1].$2;
+      lengths.add(lengths.last + math.sqrt(dx * dx + dy * dy));
+    }
+    _drawPoints = points;
+    _drawLengths = lengths;
+    _drawStyle = style;
+    setState(() {
+      _hideActiveRoute = true;
+      _layers = _scenarioLayers();
+    });
+    try {
+      await style.addSource(
+        GeoJsonSource(id: _drawSource, data: _partialRoute(0.001)),
+      );
+      await style.addLayer(
+        LineStyleLayer(
+          id: _drawLayers[0],
+          sourceId: _drawSource,
+          paint: const {'line-color': '#ffffff', 'line-width': 9},
+          layout: const {'line-cap': 'round', 'line-join': 'round'},
+        ),
+      );
+      await style.addLayer(
+        LineStyleLayer(
+          id: _drawLayers[1],
+          sourceId: _drawSource,
+          paint: const {'line-color': '#111111', 'line-width': 5},
+          layout: const {'line-cap': 'round', 'line-join': 'round'},
+        ),
+      );
+    } catch (error) {
+      debugPrint('Could not animate the route: $error');
+      _finishRouteDraw();
+      return;
+    }
+    if (!mounted) return;
+    await _draw.forward(from: 0);
+    _finishRouteDraw();
+  }
+
+  String _partialRoute(double t) {
+    final total = _drawLengths.last;
+    final target = total * t;
+    final coordinates = <List<double>>[
+      [_drawPoints.first.$1, _drawPoints.first.$2],
+    ];
+    for (var i = 1; i < _drawPoints.length; i++) {
+      final (x0, y0) = _drawPoints[i - 1];
+      final (x1, y1) = _drawPoints[i];
+      if (_drawLengths[i] <= target) {
+        coordinates.add([x1, y1]);
+        continue;
+      }
+      final span = _drawLengths[i] - _drawLengths[i - 1];
+      final f = span == 0 ? 0.0 : (target - _drawLengths[i - 1]) / span;
+      coordinates.add([x0 + (x1 - x0) * f, y0 + (y1 - y0) * f]);
+      break;
+    }
+    if (coordinates.length == 1) coordinates.add(coordinates.first);
+    return jsonEncode({
+      'type': 'Feature',
+      'properties': {},
+      'geometry': {'type': 'LineString', 'coordinates': coordinates},
+    });
+  }
+
+  void _onDrawTick() {
+    final style = _drawStyle;
+    if (style == null || _drawSending) return;
+    _drawSending = true;
+    final t = Curves.easeInOut.transform(_draw.value).clamp(0.001, 1.0);
+    style
+        .updateGeoJsonSource(id: _drawSource, data: _partialRoute(t))
+        .catchError((Object _) {})
+        .whenComplete(() => _drawSending = false);
+  }
+
+  void _finishRouteDraw() {
+    if (!mounted) return;
+    setState(() {
+      _hideActiveRoute = false;
+      _layers = _scenarioLayers();
+    });
+    // Let the full route draw before removing the animated copy.
+    Timer(const Duration(milliseconds: 400), () => _removeDrawLayers());
+  }
+
+  Future<void> _removeDrawLayers() async {
+    final style = _drawStyle;
+    _drawStyle = null;
+    if (style == null) return;
+    for (final id in _drawLayers.reversed) {
+      try {
+        await style.removeLayer(id);
+      } catch (_) {}
+    }
+    try {
+      await style.removeSource(_drawSource);
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    unawaited(_connectivity?.cancel());
+    _draw.dispose();
     _styleTimeout?.cancel();
     super.dispose();
+  }
+
+  void _onConnectivity(List<ConnectivityResult> results) {
+    final online =
+        results.isNotEmpty && !results.contains(ConnectivityResult.none);
+    if (!mounted || online == _online) return;
+    setState(() => _online = online);
+    // Reload a basemap that failed while the phone was offline.
+    if (online && _failed.isNotEmpty && _controller != null) _retry();
+    // Without a connection, an unsaved basemap will not load; fall back sooner.
+    if (!online && _openingStyle && _controller != null) _watchStyle();
   }
 
   /// The style to show for [mode], falling back to the road map and then to
@@ -162,7 +334,13 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
         ? _MapMode.satellite
         : _MapMode.map;
     _styleTimeout = Timer(
-      Duration(seconds: _offline.contains(mode) ? 12 : 8),
+      Duration(
+        seconds: _offline.contains(mode)
+            ? 12
+            : _online
+            ? 8
+            : 2,
+      ),
       () {
         if (!mounted) return;
         setState(() {
@@ -371,7 +549,7 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
       alignment: const Alignment(44 / width - 1, 0),
       child: Row(
         children: [
-          SizedBox.square(dimension: 44, child: button),
+          SizedBox.square(dimension: 44, child: _Pulse(child: button)),
           Expanded(
             child: ExcludeSemantics(
               child: Align(
@@ -486,6 +664,11 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
   }
 
   (IconData, String) _status() {
+    if (!_online) {
+      return _offline.contains(_mode)
+          ? (Icons.airplanemode_active, 'Offline · using saved maps')
+          : (Icons.airplanemode_active, 'Offline · ${_name(_mode)} not saved');
+    }
     final downloading = _downloading;
     if (downloading != null) {
       final percent = _progress == null
@@ -519,23 +702,46 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final (icon, text) = _status();
-    final idle = _downloading == null && !_openingStyle;
+    final idle = _downloading == null && !_openingStyle && _online;
     final canDownload =
         idle && _scenario.basemapDownloadEnabled && !_allOffline;
+    final label = Text(
+      text[0].toUpperCase() + text.substring(1),
+      style: _online
+          ? style
+          : style?.copyWith(color: Colors.black, fontWeight: FontWeight.w700),
+    );
     return Semantics(
       liveRegion: true,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 32),
         child: Row(
           children: [
-            Icon(icon, size: 14, color: style?.color),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                text[0].toUpperCase() + text.substring(1),
-                style: style,
+            if (_online) ...[
+              Icon(icon, size: 14, color: style?.color),
+              const SizedBox(width: 6),
+              Expanded(child: label),
+            ] else
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF2F2F2),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 14, color: Colors.black),
+                      const SizedBox(width: 5),
+                      Flexible(child: label),
+                    ],
+                  ),
+                ),
               ),
-            ),
             if (_downloading != null)
               Padding(
                 padding: const EdgeInsets.all(8),
@@ -572,6 +778,53 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
           visualDensity: VisualDensity.compact,
         ),
       );
+
+  Widget _legend(BuildContext context) {
+    final flood = widget.stage.features
+        .where((f) => f.kind == 'flood')
+        .firstOrNull;
+    if (flood == null) return const SizedBox.shrink();
+    final observed = flood.observedAt;
+    final when = observed == null
+        ? ''
+        : ' · ${MaterialLocalizations.of(context).formatShortMonthDay(observed)}';
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Material(
+        color: const Color(0xE60E0E0E),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => widget.onFeatureSelected(flood),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 14,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: const Color(0x992265A4),
+                      border: Border.all(color: const Color(0xFF4D8FD1)),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Observed flood · ICEYE radar$when',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _credits(BuildContext context) {
     final parts = [
@@ -666,11 +919,15 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
         dashArray: const [2, 3],
       ),
       PolylineLayer(
-        polylines: [activeRoute],
+        polylines: [if (!_hideActiveRoute) activeRoute],
         color: const Color(0xFFFFFFFF),
         width: 9,
       ),
-      PolylineLayer(polylines: [activeRoute], color: _ink, width: 5),
+      PolylineLayer(
+        polylines: [if (!_hideActiveRoute) activeRoute],
+        color: _ink,
+        width: 5,
+      ),
     ];
   }
 
@@ -761,25 +1018,46 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
           left: safe.left + 12,
           right: sideWidth == 0 ? safe.right + 12 : null,
           width: sideWidth > 0 ? sideWidth : null,
-          child: KeyedSubtree(
-            key: _headerKey,
-            child: _panel(
-              context,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              KeyedSubtree(
+                key: _headerKey,
+                child: _panel(
+                  context,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: widget.header),
-                      const SizedBox(width: 8),
-                      _modeToggle(context),
+                      Row(
+                        children: [
+                          Expanded(child: widget.header),
+                          const SizedBox(width: 8),
+                          _modeToggle(context),
+                        ],
+                      ),
+                      _statusRow(context),
                     ],
                   ),
-                  _statusRow(context),
-                ],
+                ),
               ),
-            ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOut,
+                alignment: Alignment.topCenter,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: widget.banner == null
+                      ? const SizedBox(width: double.infinity)
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: widget.banner,
+                        ),
+                ),
+              ),
+              Align(alignment: Alignment.centerLeft, child: _legend(context)),
+            ],
           ),
         ),
         Positioned(
@@ -795,4 +1073,71 @@ class _FloodDemoMapState extends State<FloodDemoMap> {
       ],
     );
   }
+}
+
+/// Pulses a ring around [child] a few times after it appears.
+class _Pulse extends StatefulWidget {
+  const _Pulse({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_run());
+  }
+
+  Future<void> _run() async {
+    for (var i = 0; i < 3 && mounted; i++) {
+      await _controller.forward(from: 0).orCancel.catchError((_) {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    alignment: Alignment.center,
+    children: [
+      IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final t = _controller.value;
+            if (t == 0 || _controller.isCompleted && t == 1) {
+              return const SizedBox.shrink();
+            }
+            final size = 30 + 50 * t;
+            return Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(0xFFAE3327).withValues(alpha: 1 - t),
+                  width: 3,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+      widget.child,
+    ],
+  );
 }

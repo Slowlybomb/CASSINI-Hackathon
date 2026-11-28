@@ -188,6 +188,9 @@ class ScenarioFeature {
     required this.label,
     required this.source,
     required this.observedAt,
+    required this.distanceM,
+    required this.simulated,
+    required this.estimated,
     required this.geoJson,
   });
 
@@ -196,6 +199,15 @@ class ScenarioFeature {
   final String label;
   final String source;
   final DateTime? observedAt;
+
+  /// Route length in metres, when the source provides it.
+  final double? distanceM;
+
+  /// Whether the feature was invented for the scenario. Null when unknown.
+  final bool? simulated;
+
+  /// Whether the feature is a model estimate, such as an AI-detected hazard.
+  final bool estimated;
   final Map<String, dynamic> geoJson;
 
   factory ScenarioFeature._parse(Map<String, dynamic> json) {
@@ -231,12 +243,25 @@ class ScenarioFeature {
         }
     }
     final timestamp = properties['observedAt'];
+    final distance = properties['distanceM'];
+    final simulated = properties['simulated'];
+    final estimated = properties['estimated'];
+    if ((simulated != null && simulated is! bool) ||
+        (estimated != null && estimated is! bool)) {
+      throw FormatException('Invalid simulated or estimated flag for $id');
+    }
+    if (distance != null && _number(distance) <= 0) {
+      throw FormatException('Invalid distance for feature $id');
+    }
     return ScenarioFeature._(
       id: id,
       kind: kind,
       label: _string(properties['label']),
       source: _string(properties['source']),
       observedAt: timestamp == null ? null : _timestamp(timestamp),
+      distanceM: distance == null ? null : _number(distance),
+      simulated: simulated as bool?,
+      estimated: estimated == true,
       geoJson: json,
     );
   }

@@ -7,6 +7,7 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  connectivity_plus: ^7.3.2
   flutter:
     sdk: flutter
   maplibre: 0.3.5

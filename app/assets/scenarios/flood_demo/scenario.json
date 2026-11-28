@@ -2,7 +2,7 @@
   "id": "kherson-pankrativskyi-flood-demo",
   "schemaVersion": 1,
   "title": "Kherson flood",
-  "basemapStyleUrl": "https://tiles.openfreemap.org/styles/liberty",
+  "basemapStyleUrl": "https://tiles.openfreemap.org/styles/positron",
   "basemapAttribution": "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors",
   "satelliteStyleUrl": "https://saol-assets.invalid/assets/map_styles/satellite.json",
   "satelliteAttribution": "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2023)",
@@ -33,6 +33,7 @@
         "refuge-demo",
         "flood-observed-iceye-20230607",
         "closure-pankrativskyi",
+        "route-initial",
         "route-detour"
       ],
       "activeRouteId": "route-detour",

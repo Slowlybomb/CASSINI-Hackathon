@@ -6,8 +6,8 @@ SAOL helps a civilian find a refuge and understand why a route changed. Use the 
 
 1. Extend the map edge to edge behind the interface. Overlay controls along the edges inside the phone's safe areas. Keep the center clear for the route, hazards, and map gestures. Use camera padding to frame the route and refuge within the unobstructed area.
 2. Keep the scenario title, data timestamp, map mode control, and a one-line connection or download status in one compact overlay at the top. Mark replayed scenarios **Simulated** next to the timestamp.
-3. Keep the refuge, active route, and primary action in a compact bottom overlay. Explain a detour in one short line when relevant. In the replay scenario, use **Replay flood update** initially and **Reset** after replay. Do not label screens or features as a demo or draft; label simulated inputs as **Simulated** instead.
-4. Let users tap a map feature or open its details from the overlay. Show the feature name, source, and observation time in a single panel. Use **Time unavailable** when the source lacks a timestamp.
+3. Keep the refuge, active route, route distance and walking time, and the replay timeline in a compact bottom overlay. The timeline shows the radar observation and each scenario stage with its UTC time; tapping a stage moves to it, and a compact **Replay** / **Reset** button sits beside it. Do not label screens or features as a demo or draft; label simulated inputs as **Simulated** instead.
+4. Let users tap a map feature, the legend, or the info button to open details. Show one card per feature with its type, an **Observed**, **Simulated**, or **Estimate** chip from the data, its time in UTC and relative to the current update, the route length where known, and its source. List hazards first. Use **Time unavailable** when the source lacks a timestamp.
 
 ## Map modes and hazard data
 
@@ -22,7 +22,7 @@ Use a monochrome palette: a near-black overlay surface `#0E0E0E` at about 92% op
 | Map element | Appearance |
 | --- | --- |
 | Active route | Solid black `#111111` with a white outline. Use the route label to identify the detour. |
-| Flood footprint | Translucent blue `#2265A4` fill and a visible outline. Identify it as a flood area in the details. |
+| Flood footprint | Translucent blue `#2265A4` fill and a visible outline. A legend chip under the top panel names the source and date and opens the details. |
 | Bridge closure | Rust `#AE3327` with a closure symbol and a dark label chip reading **Simulated closure**. |
 | Refuge and start | Use a house symbol for the refuge and a distinct ring for the starting point. Give point markers a white outline so they read on satellite imagery. |
 
@@ -42,6 +42,7 @@ Keep map marks readable over both road maps and satellite imagery. Pair each col
 | Map setup required | Keep the destination and route summary visible. Show **Not saved offline** with a **Download** action. When a basemap cannot load, ask for Wi-Fi and offer **Retry**. |
 | Download in progress or failed | Show which basemap is saving and its progress in the status line. On failure, keep the route summary readable and offer **Retry**. |
 | Map downloaded | Show **Offline maps ready** once both basemaps are saved. Format the scenario timestamp consistently and show its time zone. |
-| Flood update replayed | Change the route and closure together. Explain **Detour avoids the simulated bridge closure** and display the replayed data timestamp. |
+| No connection | Replace the status line with a white **Offline · using saved maps** badge, or **Offline · road map not saved** when the current basemap is missing. Hide download actions and retry a failed basemap when the connection returns. |
+| Flood update replayed | Change the route and closure together. Draw the detour along its length, keep the previous route as a dashed grey line, pulse the closure marker, and vibrate. Show a **New hazard report** banner with the closure, its time, and **simulated satellite relay** for about seven seconds. Show the route distance, walking time, and extra distance of the detour. |
 
 Keep the map viewpoint steady during replay so the route change is easy to see. Use the saved data timestamp after a relaunch. Keep **Follow official emergency instructions** visible as part of the route summary.

@@ -179,4 +179,70 @@ void main() {
       check(feature['geometry']['coordinates']);
     }
   });
+
+  test('routes expose their distance and the detour is longer', () {
+    final scenario = FloodScenario.parse(manifest, features);
+
+    expect(scenario.initial.route.distanceM, greaterThan(0));
+    expect(
+      scenario.closure.route.distanceM,
+      greaterThan(scenario.initial.route.distanceM!),
+    );
+  });
+
+  test('replay keeps the previous route visible but inactive', () {
+    final scenario = FloodScenario.parse(manifest, features);
+
+    expect(scenario.closure.features, contains(scenario.initial.route));
+    expect(scenario.closure.route, isNot(scenario.initial.route));
+  });
+
+  test('rejects a non-positive route distance', () {
+    final invalid = jsonDecode(features) as Map<String, dynamic>;
+    final route = (invalid['features'] as List<dynamic>).firstWhere(
+      (feature) => feature['properties']['kind'] == 'route',
+    );
+    route['properties']['distanceM'] = 0;
+
+    expect(
+      () => FloodScenario.parse(manifest, jsonEncode(invalid)),
+      throwsFormatException,
+    );
+  });
+
+  test('reads observed and simulated flags from the data', () {
+    final scenario = FloodScenario.parse(manifest, features);
+    final flood = scenario.initial.features.firstWhere(
+      (f) => f.kind == 'flood',
+    );
+
+    expect(flood.simulated, isFalse);
+    expect(scenario.initial.route.simulated, isTrue);
+    expect(flood.estimated, isFalse);
+  });
+
+  test('accepts an estimated hazard flag', () {
+    final data = jsonDecode(features) as Map<String, dynamic>;
+    final flood = (data['features'] as List<dynamic>).firstWhere(
+      (feature) => feature['properties']['kind'] == 'flood',
+    );
+    flood['properties']['estimated'] = true;
+    final scenario = FloodScenario.parse(manifest, jsonEncode(data));
+
+    expect(
+      scenario.initial.features.firstWhere((f) => f.kind == 'flood').estimated,
+      isTrue,
+    );
+  });
+
+  test('rejects a simulated flag that is not true or false', () {
+    final invalid = jsonDecode(features) as Map<String, dynamic>;
+    (invalid['features'] as List<dynamic>).first['properties']['simulated'] =
+        'yes';
+
+    expect(
+      () => FloodScenario.parse(manifest, jsonEncode(invalid)),
+      throwsFormatException,
+    );
+  });
 }
