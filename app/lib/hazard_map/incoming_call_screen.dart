@@ -117,11 +117,13 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
               const SizedBox(height: 32),
               if (_answered && message.isNotEmpty)
                 Expanded(
-                  child: SingleChildScrollView(
-                    child: Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      style: text.titleLarge?.copyWith(color: Colors.white),
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: Text(
+                        message,
+                        textAlign: TextAlign.center,
+                        style: text.titleLarge?.copyWith(color: Colors.white),
+                      ),
                     ),
                   ),
                 )
