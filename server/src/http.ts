@@ -2,6 +2,7 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { collection, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
+import { loadKhersonDemo } from './kherson-demo.ts';
 import type { Store } from './store.ts';
 import {
   floodAreaInput, floodAreaPatch, incidentInput, incidentPatch, InvalidInput, refugeInput, refugePatch,
@@ -23,7 +24,9 @@ class HttpError extends Error {
   }
 }
 
-export function createApi(store: Store): Server {
+export function createApi(store: Store, khersonDemoEnabled = false): Server {
+  if (!khersonDemoEnabled && store.khersonReplay().stage !== 'off') store.setKhersonStage('off');
+  const demo = khersonDemoEnabled || store.khersonReplay().revision > 0 ? loadKhersonDemo() : null;
   const streams = new Set<ServerResponse>();
   store.onChange = (revision) => {
     for (const response of streams) response.write(`event: change\ndata: ${JSON.stringify({ revision })}\n\n`);
@@ -60,20 +63,37 @@ export function createApi(store: Store): Server {
       ok(floodAreaFeature(found(store.updateFloodArea(id, floodAreaPatch(await readJson(req))))))],
     ['DELETE', /^\/floods\/([\w-]+)$/, (_r, _u, [id]) => (store.deleteFloodArea(id) ? noContent() : notFound())],
 
+    ['POST', /^\/demo\/kherson$/, async (req) => {
+      if (!khersonDemoEnabled) return notFound();
+      const body = await readJson(req);
+      const stage = body && typeof body === 'object' && 'stage' in body ? body.stage : null;
+      if (stage !== 'off' && stage !== 'initial' && stage !== 'closure') {
+        throw new InvalidInput('stage must be off, initial or closure');
+      }
+      store.setKhersonStage(stage);
+      return ok({ stage });
+    }],
+
     // Sync for phones and dashboards: everything changed after a revision, including deletions.
     ['GET', /^\/updates$/, (_r, url) => {
       const since = Number(url.searchParams.get('since') ?? '0');
       if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'since must be a revision number (0 or more)');
       const changes = store.changesSince(since);
+      const replay = store.khersonReplay();
+      const scenario = demo && replay.revision > since ? demo.featuresFor[replay.stage] : null;
+      const scenarioIds = new Set(scenario?.map((feature) => feature.id));
       return ok({
         revision: changes.revision,
         refuges: collection(changes.refuges.filter((r) => !r.deletedAt).map(refugeFeature)),
         incidents: collection(changes.incidents.filter((i) => !i.deletedAt).map(incidentFeature)),
         floods: collection(changes.floodAreas.filter((f) => !f.deletedAt).map(floodAreaFeature)),
+        ...(khersonDemoEnabled ? { demoStage: replay.stage } : {}),
+        ...(scenario ? { scenario: collection(scenario) } : {}),
         deleted: {
           refuges: changes.refuges.filter((r) => r.deletedAt).map((r) => r.id),
           incidents: changes.incidents.filter((i) => i.deletedAt).map((i) => i.id),
           floods: changes.floodAreas.filter((f) => f.deletedAt).map((f) => f.id),
+          ...(demo && scenario ? { scenario: demo.ids.filter((id) => !scenarioIds.has(id)) } : {}),
         },
       });
     }],

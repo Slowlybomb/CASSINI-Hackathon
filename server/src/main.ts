@@ -20,7 +20,7 @@ const dbPath = resolve(process.env.DB_PATH ?? `${here}/../data/saol.db`);
 
 mkdirSync(dirname(dbPath), { recursive: true });
 const store = new Store(dbPath);
-const server = createApi(store);
+const server = createApi(store, process.env.SAOL_KHERSON_DEMO === '1');
 let stopAdvertising = () => {};
 
 server.listen(port, host, () => {

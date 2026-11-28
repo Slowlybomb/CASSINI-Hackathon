@@ -85,7 +85,7 @@ class _FeatureCard extends StatelessWidget {
       const Color(0xFFAE3327),
       feature.typeLabel ?? 'Incident',
     ),
-    'route' => (Icons.route, const Color(0xFF2A2A2A), 'Route'),
+    'route' => (Icons.route, const Color(0xFF2A2A2A), 'Suggested route'),
     'refuge' => (Icons.home_rounded, const Color(0xFF2A2A2A), 'Refuge'),
     'start' => (
       Icons.radio_button_checked,
@@ -189,6 +189,10 @@ class _FeatureCard extends StatelessWidget {
                   Icons.schedule,
                   observed == null
                       ? 'Time unavailable'
+                      : feature.kind == 'flood' &&
+                            feature.simulated == false &&
+                            !feature.estimated
+                      ? 'Observed ${formatUtc(context, observed)}'
                       : 'Reported ${formatUtc(context, observed)} · ${_ago(observed)}',
                 ),
                 if (feature.updatedAt case final updated?

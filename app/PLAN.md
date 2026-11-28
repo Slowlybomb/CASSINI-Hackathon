@@ -6,7 +6,7 @@ Build the civilian iPhone app for the iPhone 16 Pro Max. It shows refuges and in
 
 The app finds the SAOL server on the local network with Bonjour (`_saol._tcp`) and follows it to a new address if the laptop changes network. It syncs refuges, incidents, and flood areas: `GET /api/v1/updates?since=N` for changes since the last revision it saw, and `GET /api/v1/events` for instant notice of changes while online, with a 30-second poll as a fallback. Everything it receives is validated and saved on the phone, so an offline relaunch shows the last known data. Developers can set an address at build time with `--dart-define=SAOL_SERVER_URL=…` when Bonjour is blocked. Discovery and the observed flood from the server were checked on the simulator with no address given. Checked on the iPhone 17 Pro Max simulator against the real server over the local network: the first sync, an incident added on the server reaching the phone within seconds with a banner and pulsing marker, and a refuge status change.
 
-The map keeps its earlier features: Map and Satellite basemaps that both download for offline use, the request handler in `ios/Runner/MapNetworkProtocol.swift` that sets an app User-Agent and runs at most four map requests at once, the compact monochrome overlays, the offline badge, the details cards, **How it works**, the recenter button, and the app icon. Airplane-mode checks on a physical iPhone are still pending. [Basemap sources](assets/config/sources.md)
+The map keeps its earlier features: Map and Satellite basemaps that both download for offline use, the request handler in `ios/Runner/MapNetworkProtocol.swift` that sets an app User-Agent and runs at most four map requests at once, the compact monochrome overlays, the offline badge, the details cards, **How it works**, the recenter button, and the app icon. The exercise detour was verified after an airplane-mode relaunch on an iPhone 16 Pro Max. Switching between both basemaps during that offline session remains to be checked. [Basemap sources](assets/config/sources.md)
 
 ## Next tasks for Hleb
 
@@ -15,14 +15,15 @@ The map keeps its earlier features: Map and Satellite basemaps that both downloa
 - [x] **Connect to the SAOL server** and remove the bundled scenario from the app.
 - [x] **Find the server automatically** and show flood areas from the server.
 - [ ] **Verify on the iPhone.** Run the acceptance checks below on the iPhone 16 Pro Max with the server running on a laptop on the same Wi-Fi.
-- [ ] **Show routes when the server provides them.** The map can already draw a recommended route (`kind: "route"`, with the route-drawing animation) but the server does not publish routes yet.
+- [x] **Show supplied routes.** The opt-in Kherson exercise publishes an initial route and a simulated detour through the server. The app retains the last route offline.
 
 ## Data handoff
 
 - **Region:** [region.json](assets/config/region.json) sets the region ID and name, the map bounds as `[west, south, east, north]`, the zoom range, and the basemaps. `basemapStyleUrl` and `satelliteStyleUrl` are HTTPS MapLibre style URLs; each needs its credit in `basemapAttribution` or `satelliteAttribution`. `basemapDownloadEnabled` lets the app save every configured basemap for offline use; set it only when each tile provider permits offline downloads.
+- **Simulated location:** optional `simulatedLocation` in `region.json` (`{"position": [lon, lat], "label"}`, inside the bounds) stands in for GPS during rehearsals. The app draws **You are here**, warns when flood water is within 500 m, and names the nearest open refuge with its straight-line distance. Remove it to hide the location. It is set to Korabel, about 100 m from the observed 2023 flood edge.
 - **Bundled styles:** a style shipped with the app is addressed as `https://saol-assets.invalid/<asset path>`, for example `https://saol-assets.invalid/assets/map_styles/satellite.json`. The iOS app answers this host from its bundled assets, so the style works offline and can be downloaded like any other. Register the file in `pubspec.yaml`.
 - **Server data:** the server sends GeoJSON features in the format in [server/README.md](../server/README.md#features-sent-to-phones). The app draws `refuge` (Point), `closure` (Point), `incident` (Point, LineString, or Polygon), and `flood` (Polygon or MultiPolygon, from the server's `floods` group), and reads `label`, `source`, `observedAt`, `updatedAt`, `simulated`, `status`, `severity`, `typeLabel`, `description`, and `capacity`. It hides incidents with `status: "resolved"` and greys out refuges that are `full` or `closed`. Times are ISO 8601 UTC. Positions are longitude then latitude.
-- **Kinds for later:** the app also understands `route` (LineString, with optional `distanceM` and `refugeId`), `start`, and `context`. Set `estimated: true` on model output, such as AI-detected hazards, so the details show **Estimate**. Features of other kinds are skipped, so a newer server does not break older apps.
+- **Exercise:** `scenario` may supply a `start`, a `route` LineString with a `refugeId` and `distanceM`, and simulated or historical map features. Supply one active route at a time and include the superseded route ID in `deleted.scenario`. Set `estimated: true` on model output so details show **Estimate**. Unknown feature kinds are skipped.
 
 ## App code layout
 
@@ -39,7 +40,7 @@ The map keeps its earlier features: Map and Satellite basemaps that both downloa
 - `ios/Runner/MapNetworkProtocol.swift` handles every MapLibre request: it serves bundled styles, sets the User-Agent, and limits parallel requests.
 - `test/data/` tests parsing, saving, and syncing against a fake server shaped like the real one.
 
-The Kherson flood scenario in `assets/scenarios/flood_demo/` is kept for the browser preview and is not bundled with the app.
+The browser preview and the opt-in server exercise both read the Kherson flood scenario in `assets/scenarios/flood_demo/`. The phone downloads the exercise from the server.
 
 ## Acceptance checks
 
@@ -50,8 +51,9 @@ The Kherson flood scenario in `assets/scenarios/flood_demo/` is kept for the bro
 - [ ] A fresh install automatically downloads both basemaps on Wi-Fi and reports when they are ready.
 - [ ] With airplane mode on and Wi-Fi off, force-close and relaunch. The basemaps still draw, the last refuges and incidents are shown, and the header says **Offline** with the time of the last data.
 - [ ] Back online, the app catches up with changes made while it was offline, including deletions.
+- [x] Publish the simulated bridge closure from the dashboard. The iPhone 16 Pro Max saved the detour and removed the initial route. The detour remained visible after force-closing and relaunching in airplane mode with Wi-Fi off.
 - [ ] An offline launch without saved data or maps explains what is missing and stays usable.
 
 ## Follow-on work
 
-Consider device location to show the nearest open refuge, routes from the server once routing exists, and a foreground BLE connection to an ESP32 to show a live water reading as a point observation with its own source and timestamp. Kinéis carries field reports to the backend in the proposed architecture. See the [system architecture](../README.md).
+Consider device location to show the nearest open refuge, on-demand routes from the server, and a foreground BLE connection to an ESP32 to show a live water reading as a point observation with its own source and timestamp. Kinéis carries field reports to the backend in the proposed architecture. See the [system architecture](../README.md).

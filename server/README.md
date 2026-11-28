@@ -31,6 +31,7 @@ It sends every Polygon or MultiPolygon feature whose `kind` is `flood` (or missi
 | `HOST` | `0.0.0.0` (all network interfaces) |
 | `DB_PATH` | `server/data/saol.db` |
 | `ADVERTISE` | `1`: announce the server to phones with Bonjour (`dns-sd` on macOS, `avahi-publish` on Linux). `0` turns it off. |
+| `SAOL_KHERSON_DEMO` | `0`: set to `1` to enable the Kherson exercise controls on the dashboard. |
 
 ## API
 
@@ -52,6 +53,7 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `GET` / `PATCH` / `DELETE /floods/{id}` | As for refuges |
 | `GET /updates?since={revision}` | Changes after a revision, including deletions. Omit `since` for a full snapshot. |
 | `GET /events` | Server-sent events: `change` with `{ "revision" }` after every write |
+| `POST /demo/kherson` | With `SAOL_KHERSON_DEMO=1`, publish the exercise stage from `{ "stage": "initial" \| "closure" \| "off" }`. Returns the selected stage. |
 
 Allowed values:
 
@@ -119,6 +121,12 @@ Errors come back as `{ "error": "message" }` with HTTP 400, 404, 405 or 413.
 Polling `updates` whenever the phone has a connection is enough. While online, a phone can also listen to `GET /events` and fetch updates as soon as a `change` arrives. Everything stays in the phone's local storage, so the last known refuges and incidents remain available offline.
 
 The dashboard reads a full snapshot of refuges, incidents, and flood areas from `GET /updates` when it connects or receives an event. Snapshot responses use `Cache-Control: no-store` so each refresh reads the current server state.
+
+### Kherson exercise
+
+Start the server with `SAOL_KHERSON_DEMO=1 npm start`. In the dashboard’s **Situation** panel, choose **Start exercise**, then **Publish bridge closure**. The phone receives the closure and replacement route together at one revision. **Reset exercise** restores the initial route and **End** removes the exercise features. The stage survives a server restart. Starting the server with the exercise disabled ends any previously published stage.
+
+While enabled, `/updates` includes `demoStage`. A replay change also includes the current `scenario` FeatureCollection and `deleted.scenario` IDs to remove, including any superseded route. The exercise uses the shared historical fixture and keeps simulated points, routes, and closures separate from refuge and incident records entered through the dashboard. The archive flood outline retains its observation time and attribution.
 
 ## Code layout
 

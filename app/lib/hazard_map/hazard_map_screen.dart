@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -40,13 +41,16 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
   LocalSnapshot? _drawn;
   List<MapFeature> _visible = const [];
 
-  /// [_visible] plus the user's position, for drawing.
+  /// Markers and hazards. The active route is drawn separately.
   List<MapFeature> _drawnFeatures = const [];
 
   /// The user's position. Simulated from the region settings until the app
   /// uses GPS.
   MapFeature? _location;
   _Safety? _safety;
+  MapFeature? _activeRoute;
+  MapFeature? _suggestedRefuge;
+  int _routeFocusRequest = 0;
 
   Arrival? _banner;
   Set<String> _highlighted = const {};
@@ -112,21 +116,57 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     final snapshot = _sync!.snapshot;
     if (!identical(snapshot, _drawn)) {
       _drawn = snapshot;
-      _visible = List.unmodifiable(snapshot.visible);
-      _drawnFeatures = List.unmodifiable([..._visible, ?_location]);
-      _safety = _Safety.of(_location, _visible);
+      final floods = <MapFeature>[];
+      _visible = List.unmodifiable([
+        for (final feature in snapshot.visible)
+          if (feature.kind != 'flood' || _includeFlood(feature, floods))
+            feature,
+      ]);
+      if (_banner?.features.any((f) => !snapshot.features.containsKey(f.id)) ??
+          false) {
+        _banner = null;
+      }
+      final start = _visible.where((f) => f.kind == 'start').firstOrNull;
+      _safety = _Safety.of(start ?? _location, _visible);
+      _activeRoute = _visible.where((f) {
+        final refuge = snapshot.features[f.refugeId];
+        return f.kind == 'route' && refuge != null && _isOpenRefuge(refuge);
+      }).firstOrNull;
+      _suggestedRefuge =
+          snapshot.features[_activeRoute?.refugeId] ?? _safety?.refuge;
+      _drawnFeatures = List.unmodifiable([
+        ..._visible.where((f) => f.kind != 'route'),
+        if (start == null) ?_location,
+      ]);
     }
     if (mounted) setState(() {});
   }
 
+  // The historical outline can arrive both as a server import and with the exercise.
+  bool _includeFlood(MapFeature flood, List<MapFeature> floods) {
+    if (floods.any(
+      (other) =>
+          other.source == flood.source &&
+          other.observedAt == flood.observedAt &&
+          jsonEncode(other.geoJson['geometry']) ==
+              jsonEncode(flood.geoJson['geometry']),
+    )) {
+      return false;
+    }
+    floods.add(flood);
+    return true;
+  }
+
   void _onArrival(Arrival arrival) {
     if (!mounted) return;
+    final features = _byImportance(arrival.features);
+    if (features.isEmpty) return;
     unawaited(HapticFeedback.heavyImpact());
     _bannerTimer?.cancel();
     _highlightTimer?.cancel();
     setState(() {
-      _banner = arrival;
-      _highlighted = {for (final f in arrival.features) f.id};
+      _banner = Arrival(features);
+      _highlighted = {for (final f in features) f.id};
     });
     _bannerTimer = Timer(const Duration(seconds: 8), () {
       if (mounted) setState(() => _banner = null);
@@ -157,8 +197,18 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
 
   /// Hazards first, then refuges.
   List<MapFeature> _byImportance(Iterable<MapFeature> features) => [
-    for (final kind in const ['closure', 'incident', 'flood', 'refuge'])
-      ...RecentChanges.newestFirst(features.where((f) => f.kind == kind)),
+    for (final kind in const [
+      'closure',
+      'incident',
+      'flood',
+      'refuge',
+      'route',
+    ])
+      ...(features.where((f) => f.kind == kind).toList()..sort((a, b) {
+        final aTime = (a.updatedAt ?? a.observedAt)?.millisecondsSinceEpoch;
+        final bTime = (b.updatedAt ?? b.observedAt)?.millisecondsSinceEpoch;
+        return (bTime ?? -1).compareTo(aTime ?? -1);
+      })),
   ];
 
   /// The connection state as a dot colour and a few words.
@@ -169,7 +219,10 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     const idle = Color(0xFF8A8A8A);
     const problem = Color(0xFFE0705F);
     if (!_online) {
-      return (idle, last == null ? 'Offline' : 'Offline · data from $last');
+      return (
+        live,
+        last == null ? 'Offline' : 'Offline · last synced at $last',
+      );
     }
     return switch (sync.state) {
       _ when sync.live => (live, 'Live updates'),
@@ -200,10 +253,13 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
         Flexible(
           child: Text(
             text,
-            maxLines: 1,
+            maxLines: _online ? 1 : 2,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: _online
+                  ? theme.colorScheme.onSurfaceVariant
+                  : theme.colorScheme.onSurface,
+              fontWeight: _online ? null : FontWeight.w700,
             ),
           ),
         ),
@@ -212,17 +268,17 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
   }
 
   Widget _reportBanner(Arrival arrival) {
-    final first = _byImportance(arrival.features).first;
+    final first = arrival.features.first;
     final more = arrival.features.length - 1;
-    final hazard = first.kind != 'refuge';
+    final hazard = const ['closure', 'incident', 'flood'].contains(first.kind);
     final theme = Theme.of(context);
-    final kind = first.kind == 'refuge'
-        ? 'Refuge ${first.status == 'open' || first.status == null ? 'open' : first.status}'
-        : first.kind == 'flood'
-        ? 'Flood area'
-        : first.resolved
-        ? '${first.typeLabel ?? 'Incident'} resolved'
-        : first.typeLabel ?? 'Incident';
+    final kind = switch (first.kind) {
+      'refuge' => 'Refuge ${first.status ?? 'open'}',
+      'flood' => 'Flood area',
+      'route' => 'Suggested route',
+      _ when first.resolved => '${first.typeLabel ?? 'Incident'} resolved',
+      _ => first.typeLabel ?? 'Incident',
+    };
     return Semantics(
       liveRegion: true,
       child: Material(
@@ -230,10 +286,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _showDetails(
-            _byImportance(arrival.features),
-            title: 'New update',
-          ),
+          onTap: () => _showDetails(arrival.features, title: 'New update'),
           child: Container(
             decoration: BoxDecoration(
               border: Border(
@@ -249,7 +302,11 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
             child: Row(
               children: [
                 Icon(
-                  hazard ? Icons.warning_amber_rounded : Icons.home_rounded,
+                  hazard
+                      ? Icons.warning_amber_rounded
+                      : first.kind == 'route'
+                      ? Icons.route
+                      : Icons.home_rounded,
                   color: hazard
                       ? const Color(0xFFF4B4A9)
                       : const Color(0xFFF2F2F2),
@@ -269,7 +326,9 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
                       Text(first.label, style: theme.textTheme.bodySmall),
                       Text(
                         [
-                          'From the SAOL server',
+                          first.simulated == true
+                              ? 'Simulated'
+                              : 'From the SAOL server',
                           if (more > 0)
                             '$more more change${more == 1 ? '' : 's'}',
                         ].join(' · '),
@@ -288,64 +347,52 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     );
   }
 
-  /// Flood warning and nearest refuge, measured from the user's position.
-  List<Widget> _safetyRows(_Safety safety) {
-    final small = Theme.of(context).textTheme.bodySmall;
-    Widget row(
-      IconData icon,
-      Color color,
-      String text, {
-      MapFeature? feature,
-      bool strong = false,
-    }) => InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: feature == null ? null : () => _showDetails([feature]),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 32),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                style: small?.copyWith(
-                  color: strong ? color : null,
-                  fontWeight: strong ? FontWeight.w700 : null,
-                ),
-              ),
-            ),
-          ],
+  Widget _refugeAction(MapFeature refuge, SyncController sync) {
+    final theme = Theme.of(context);
+    final route = _activeRoute;
+    final current =
+        sync.online &&
+        (sync.state == SyncState.synced ||
+            (sync.state == SyncState.syncing && sync.live));
+    final distance = route?.distanceM;
+    final straightLineDistance = _safety?.refuge?.id == refuge.id
+        ? _safety?.refugeMetres
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(refuge.label, style: theme.textTheme.titleMedium),
+        Text(
+          [
+            if (refuge.simulated == true || route?.simulated == true)
+              'Simulated',
+            if (current) 'Open',
+            if (!current) 'Last reported open',
+            if (distance != null)
+              routeLength(distance)
+            else if (straightLineDistance != null)
+              '${formatDistance(straightLineDistance)} straight line',
+          ].join(' · '),
+          style: theme.textTheme.bodySmall,
         ),
-      ),
+        if (route?.description case final description?)
+          Text(description, style: theme.textTheme.bodySmall),
+        const SizedBox(height: 4),
+        if (route != null)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+            onPressed: () => setState(() => _routeFocusRequest++),
+            icon: const Icon(Icons.route, size: 18),
+            label: Text(current ? 'Show route' : 'Show saved route'),
+          )
+        else
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+            onPressed: () => _showDetails([refuge]),
+            child: const Text('Refuge details'),
+          ),
+      ],
     );
-    final flood = safety.floodMetres;
-    return [
-      if (flood != null && flood <= _Safety.warnWithin)
-        row(
-          Icons.warning_amber_rounded,
-          const Color(0xFFF4B4A9),
-          flood == 0
-              ? 'You are in a flood area'
-              : 'Flood water ${formatDistance(flood)} from you',
-          feature: safety.flood,
-          strong: true,
-        ),
-      if (safety.refuge case final refuge?)
-        row(
-          Icons.home_rounded,
-          const Color(0xFFF2F2F2),
-          'Nearest open refuge: ${refuge.label} · '
-          '${formatDistance(safety.refugeMetres!)}',
-          feature: refuge,
-        )
-      else if (_visible.isNotEmpty)
-        row(
-          Icons.home_outlined,
-          const Color(0xFFA8A8A8),
-          'No open refuge reported yet',
-        ),
-    ];
   }
 
   Widget _panel(SyncController sync) {
@@ -356,9 +403,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     );
     final strong = textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
     int count(bool Function(MapFeature) test) => _visible.where(test).length;
-    final open = count(
-      (f) => f.kind == 'refuge' && (f.status == null || f.status == 'open'),
-    );
+    final open = count(_isOpenRefuge);
     final incidents = count((f) => f.kind == 'closure' || f.kind == 'incident');
     final floods = count((f) => f.kind == 'flood');
     String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
@@ -393,6 +438,28 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_suggestedRefuge case final refuge?)
+          _refugeAction(refuge, sync)
+        else if (_visible.isNotEmpty && open == 0)
+          Text('No open refuge reported', style: textTheme.titleMedium),
+        if (_safety case _Safety(
+          :final flood?,
+          :final floodMetres?,
+        ) when floodMetres <= _Safety.warnWithin)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              foregroundColor: const Color(0xFFF4B4A9),
+              alignment: Alignment.centerLeft,
+            ),
+            onPressed: () => _showDetails([flood]),
+            icon: const Icon(Icons.warning_amber_rounded, size: 16),
+            label: Text(
+              floodMetres == 0
+                  ? 'Location is inside the mapped flood area'
+                  : 'Mapped flood area · ${formatDistance(floodMetres)} away',
+            ),
+          ),
         Semantics(
           liveRegion: true,
           child: Row(
@@ -403,7 +470,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(heading, style: muted),
+                      if (_visible.isEmpty) Text(heading, style: muted),
                       Text(line, style: strong),
                       if (note != null) Text(note, style: muted),
                     ],
@@ -422,7 +489,6 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
             ],
           ),
         ),
-        if (_safety case final safety?) ..._safetyRows(safety),
         if (_visible.isNotEmpty) ...[
           const SizedBox(height: 6),
           Padding(
@@ -465,6 +531,8 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
         return HazardMap(
           region: region,
           features: _drawnFeatures,
+          activeRoute: _activeRoute,
+          routeFocusRequest: _routeFocusRequest,
           online: _online,
           onWifi: _onWifi,
           highlighted: _highlighted,
@@ -555,7 +623,11 @@ class _StatusDotState extends State<_StatusDot>
   );
 }
 
-/// What matters most to the person at [location]: how close flood water is
+bool _isOpenRefuge(MapFeature feature) =>
+    feature.kind == 'refuge' &&
+    (feature.status == null || feature.status == 'open');
+
+/// What matters most to a person at a known position: how close a mapped flood area is
 /// and which open refuge is nearest, in straight-line distance.
 class _Safety {
   const _Safety({this.refuge, this.refugeMetres, this.flood, this.floodMetres});
@@ -588,10 +660,7 @@ class _Safety {
 
     MapFeature? refuge;
     double? refugeMetres;
-    for (final f in features) {
-      if (f.kind != 'refuge' || (f.status != null && f.status != 'open')) {
-        continue;
-      }
+    for (final f in features.where(_isOpenRefuge)) {
       final metres = distanceMetres(here, point(f));
       if (refugeMetres == null || metres < refugeMetres) {
         refuge = f;

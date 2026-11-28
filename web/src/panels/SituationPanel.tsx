@@ -6,6 +6,7 @@ import {
   INCIDENT_TYPE_LABELS,
   SEVERITY_ORDER,
   type Incident,
+  type KhersonStage,
   type Refuge,
 } from '../api/types';
 import type { ConnectionState } from '../api/useServerData';
@@ -24,6 +25,9 @@ interface Props {
   selection: Selection | null;
   estimatesConfigured: boolean;
   drawing: boolean;
+  demoStage: KhersonStage | null;
+  publishingReplay: boolean;
+  onReplay(stage: KhersonStage): void;
   onSelect(selection: Selection): void;
   onAddRefuge(): void;
   onAddIncident(shape: Shape): void;
@@ -68,6 +72,28 @@ export function SituationPanel(props: Props) {
         <span className="connection-dot" aria-hidden="true" />
         {connection === 'online' ? 'Connected to SAOL server' : connection === 'connecting' ? 'Connecting to SAOL server…' : 'SAOL server unreachable · refuges and incidents can’t be changed'}
       </p>
+
+      {props.demoStage !== null && (
+        <section>
+          <h2>Kherson exercise</h2>
+          <p className="muted small" aria-live="polite">
+            {props.demoStage === 'off' ? 'Ready to publish the simulated route.'
+              : props.demoStage === 'initial' ? 'Initial route published to phones.'
+              : 'Simulated closure and detour published to phones.'}
+          </p>
+          <div className="section-header">
+            <button className="button-primary" disabled={!canEdit || props.publishingReplay}
+              onClick={() => props.onReplay(props.demoStage === 'initial' ? 'closure' : 'initial')}>
+              {props.demoStage === 'off' ? 'Start exercise'
+                : props.demoStage === 'initial' ? 'Publish bridge closure' : 'Reset exercise'}
+            </button>
+            {props.demoStage !== 'off' && (
+              <button className="button-quiet" disabled={!canEdit || props.publishingReplay}
+                onClick={() => props.onReplay('off')}>End</button>
+            )}
+          </div>
+        </section>
+      )}
 
       <section>
         <h2>Hazards</h2>

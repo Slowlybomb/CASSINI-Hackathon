@@ -23,6 +23,7 @@ Use a monochrome palette: a near-black overlay surface `#0E0E0E` at about 92% op
 | Map element | Appearance |
 | --- | --- |
 | Refuge | Black house symbol with a white outline. A full or closed refuge turns grey with a **Full** or **Closed** label chip. |
+| Your location | Blue `#2F7FE0` dot with a white ring and a slowly pulsing halo, labelled **You are here**. Its details say the position is simulated until the app uses GPS. |
 | Closure | Rust `#AE3327` circle with a closure symbol and a label chip with its type, such as **Bridge closed**. |
 | Other incident | Rust warning symbol at a point; a dashed rust line with a white casing for a road; a translucent rust area with an outline for a polygon. |
 | Route (when provided) | Solid black `#111111` with a white outline, drawn along its length when it changes. |
@@ -50,6 +51,6 @@ Keep map marks readable over both road maps and satellite imagery. Pair each col
 | Server unreachable | Keep the last data on screen. Red dot, **Reconnecting · data from 14:09 UTC**, while the app searches the network again. |
 | Maps waiting for Wi-Fi | Show **Connect to Wi-Fi to save maps** when online without Wi-Fi. When a basemap cannot load, ask for Wi-Fi and offer **Retry**. |
 | Download in progress or failed | Show which basemap is saving and its progress in the status line. On failure, offer **Retry**. |
-| No connection | Header **Offline · data from …**. Replace the map status line with a white **Offline · using saved maps** badge, or **Offline · road map not saved** when the current basemap is missing. Hide the download action and catch up when the connection returns. |
+| No connection | Header **Offline · last synced at …**. Show **Offline · using saved maps**, or name the current basemap if it is missing. Keep the last suggested route visible and label the refuge **Last reported open**. Catch up when the connection returns. |
 
 Keep the map viewpoint steady when new data arrives, except for the first data after an empty map, which the camera frames once. Keep **Follow official emergency instructions** visible in the bottom panel.

@@ -28,6 +28,7 @@ class HazardMap extends StatefulWidget {
     required this.header,
     required this.routePanel,
     this.activeRoute,
+    this.routeFocusRequest = 0,
     this.highlighted = const {},
     this.banner,
   });
@@ -40,6 +41,7 @@ class HazardMap extends StatefulWidget {
 
   /// The recommended route, drawn on top. Null when there is none.
   final MapFeature? activeRoute;
+  final int routeFocusRequest;
 
   /// IDs of features that just changed; their markers pulse.
   final Set<String> highlighted;
@@ -125,6 +127,7 @@ class _HazardMapState extends State<HazardMap>
   List<double> _drawLengths = const [];
   bool _drawSending = false;
   bool _hideActiveRoute = false;
+  bool _drawingRoute = false;
 
   /// Basemaps that failed to open in this session.
   final _failed = <_MapMode>{};
@@ -197,6 +200,10 @@ class _HazardMapState extends State<HazardMap>
     if (oldWidget.online != widget.online) _onOnlineChanged();
     if (!oldWidget.onWifi && widget.onWifi) unawaited(_downloadAll());
     final routeChanged = oldWidget.activeRoute?.id != widget.activeRoute?.id;
+    if (oldWidget.routeFocusRequest != widget.routeFocusRequest ||
+        (oldWidget.activeRoute == null && widget.activeRoute != null)) {
+      _fitInitialCamera = true;
+    }
     if (identical(oldWidget.features, widget.features) && !routeChanged) {
       return;
     }
@@ -204,10 +211,22 @@ class _HazardMapState extends State<HazardMap>
     if (oldWidget.features.isEmpty && widget.features.isNotEmpty) {
       _fitInitialCamera = true;
     }
+    if (routeChanged && _drawingRoute) {
+      _draw.stop(canceled: false);
+      _hideActiveRoute = false;
+      _drawStyle
+          ?.updateGeoJsonSource(
+            id: _drawSource,
+            data: '{"type":"FeatureCollection","features":[]}',
+          )
+          .ignore();
+    }
     if (routeChanged &&
+        !_drawingRoute &&
         widget.activeRoute != null &&
         _controller?.style != null &&
-        !_openingStyle) {
+        !_openingStyle &&
+        !MediaQuery.disableAnimationsOf(context)) {
       unawaited(_startRouteDraw());
     } else {
       _layers = _scenarioLayers();
@@ -215,17 +234,15 @@ class _HazardMapState extends State<HazardMap>
   }
 
   Future<void> _startRouteDraw() async {
-    await _removeDrawLayers();
-    final style = _controller?.style;
-    if (!mounted) return;
-    if (style == null) {
-      setState(() => _layers = _scenarioLayers());
-      return;
-    }
+    final route = widget.activeRoute!;
+    final style = _controller!.style!;
+    bool isCurrent() =>
+        mounted &&
+        widget.activeRoute?.id == route.id &&
+        _controller?.style == style;
+    _drawingRoute = true;
     final points = [
-      for (final p in _geometry<LineString>(
-        widget.activeRoute!,
-      ).geometry!.chain.positions)
+      for (final p in _geometry<LineString>(route).geometry!.chain.positions)
         (p.x, p.y),
     ];
     // Cumulative length in roughly metric units, scaled for longitude.
@@ -247,6 +264,7 @@ class _HazardMapState extends State<HazardMap>
       await style.addSource(
         GeoJsonSource(id: _drawSource, data: _partialRoute(0.001)),
       );
+      if (!isCurrent()) return;
       await style.addLayer(
         LineStyleLayer(
           id: _drawLayers[0],
@@ -255,6 +273,7 @@ class _HazardMapState extends State<HazardMap>
           layout: const {'line-cap': 'round', 'line-join': 'round'},
         ),
       );
+      if (!isCurrent()) return;
       await style.addLayer(
         LineStyleLayer(
           id: _drawLayers[1],
@@ -263,14 +282,19 @@ class _HazardMapState extends State<HazardMap>
           layout: const {'line-cap': 'round', 'line-join': 'round'},
         ),
       );
+      if (isCurrent()) await _draw.forward(from: 0).orCancel;
     } catch (error) {
-      debugPrint('Could not animate the route: $error');
-      _finishRouteDraw();
-      return;
+      if (mounted) debugPrint('Could not animate the route: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _hideActiveRoute = false;
+          _layers = _scenarioLayers();
+        });
+      }
+      await _removeDrawLayers();
+      _drawingRoute = false;
     }
-    if (!mounted) return;
-    await _draw.forward(from: 0);
-    _finishRouteDraw();
   }
 
   String _partialRoute(double t) {
@@ -308,16 +332,6 @@ class _HazardMapState extends State<HazardMap>
         .updateGeoJsonSource(id: _drawSource, data: _partialRoute(t))
         .catchError((Object _) {})
         .whenComplete(() => _drawSending = false);
-  }
-
-  void _finishRouteDraw() {
-    if (!mounted) return;
-    setState(() {
-      _hideActiveRoute = false;
-      _layers = _scenarioLayers();
-    });
-    // Let the full route draw before removing the animated copy.
-    Timer(const Duration(milliseconds: 400), () => _removeDrawLayers());
   }
 
   Future<void> _removeDrawLayers() async {
@@ -370,6 +384,8 @@ class _HazardMapState extends State<HazardMap>
       _styleRevision++;
       _styleLoaded = false;
       _styleReady = false;
+      _hideActiveRoute = false;
+      _layers = _scenarioLayers();
     });
   }
 
@@ -635,11 +651,16 @@ class _HazardMapState extends State<HazardMap>
                     border: Border.all(color: const Color(0xFF2F7FE0)),
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     child: Text(
-                      'You are here',
-                      style: TextStyle(
+                      feature.kind == 'start'
+                          ? 'Simulated start'
+                          : 'Simulated location',
+                      style: const TextStyle(
                         color: Color(0xFFB9D4F0),
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -656,7 +677,10 @@ class _HazardMapState extends State<HazardMap>
   }
 
   Marker _marker(MapFeature feature) {
-    if (feature.kind == 'location') return _locationMarker(feature);
+    if (feature.kind == 'location' ||
+        (feature.kind == 'start' && feature.simulated == true)) {
+      return _locationMarker(feature);
+    }
     final coordinates = _geometry<Point>(feature).geometry!.position;
     final (icon, color, label) = _markerStyle(feature);
     final hazard = color == _rust;
@@ -966,7 +990,14 @@ class _HazardMapState extends State<HazardMap>
     final observed = flood.observedAt;
     final when = observed == null
         ? ''
-        : ' · ${MaterialLocalizations.of(context).formatShortMonthDay(observed)}';
+        : ' · ${MaterialLocalizations.of(context).formatShortDate(observed)}';
+    final label = flood.estimated
+        ? 'Flood estimate'
+        : flood.simulated == true
+        ? 'Simulated flood'
+        : flood.simulated == false
+        ? 'Observed flood'
+        : 'Flood area';
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Material(
@@ -976,7 +1007,7 @@ class _HazardMapState extends State<HazardMap>
           borderRadius: BorderRadius.circular(8),
           onTap: () => widget.onFeatureSelected(flood),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 32),
+            constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               child: Row(
@@ -993,7 +1024,7 @@ class _HazardMapState extends State<HazardMap>
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    'Flood area$when',
+                    '$label$when',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
