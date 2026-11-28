@@ -69,6 +69,11 @@ class SyncController extends ChangeNotifier {
   /// Fires when a sync brings new or changed features, after the first load.
   Stream<Arrival> get arrivals => _arrivals.stream;
 
+  final _calls = StreamController<IncomingCall>.broadcast();
+
+  /// Fires when the dashboard rings the phones (a simulated call).
+  Stream<IncomingCall> get calls => _calls.stream;
+
   LocalSnapshot _snapshot = LocalSnapshot.empty;
   LocalSnapshot get snapshot => _snapshot;
 
@@ -90,7 +95,7 @@ class SyncController extends ChangeNotifier {
   bool get live => _live;
 
   Timer? _poll;
-  StreamSubscription<int>? _events;
+  StreamSubscription<ServerEvent>? _events;
   Timer? _reconnect;
   Future<void>? _running;
   bool _again = false;
@@ -225,12 +230,17 @@ class SyncController extends ChangeNotifier {
     final api = _api;
     if (api == null || _events != null || _disposed) return;
     _events = api.changes().listen(
-      (revision) {
+      (event) {
         if (!_live) {
           _live = true;
           _notify();
         }
-        if (revision != _snapshot.revision) unawaited(sync());
+        switch (event) {
+          case RevisionEvent(:final revision):
+            if (revision != _snapshot.revision) unawaited(sync());
+          case IncomingCall():
+            _calls.add(event);
+        }
       },
       onError: (Object error) => _dropped(),
       onDone: _dropped,
@@ -317,6 +327,7 @@ class SyncController extends ChangeNotifier {
     _pause();
     _api?.close();
     unawaited(_arrivals.close());
+    unawaited(_calls.close());
     super.dispose();
   }
 }

@@ -73,6 +73,35 @@ class ServerChanges {
   final Set<String> deletedIds;
 }
 
+/// An event on the server's live stream, `GET /api/v1/events`.
+sealed class ServerEvent {
+  const ServerEvent();
+}
+
+/// The server's data is now at [revision].
+@immutable
+class RevisionEvent extends ServerEvent {
+  const RevisionEvent(this.revision);
+  final int revision;
+}
+
+/// A simulated call from the dashboard (`POST /calls`). No phone network is
+/// involved: the app rings while it is open and connected to the server.
+@immutable
+class IncomingCall extends ServerEvent {
+  const IncomingCall({required this.id, required this.message});
+
+  factory IncomingCall.fromJson(Map<String, dynamic> json) => IncomingCall(
+    id: jsonString(json['id']),
+    message: json['message'] is String ? json['message'] as String : '',
+  );
+
+  final String id;
+
+  /// What the authority typed; may be empty.
+  final String message;
+}
+
 class SaolApiException implements Exception {
   const SaolApiException(this.message);
   final String message;
@@ -157,9 +186,10 @@ class SaolApi {
     }
   }
 
-  /// `GET /api/v1/events`: emits the server revision after every change.
+  /// `GET /api/v1/events`: emits a [RevisionEvent] after every change and an
+  /// [IncomingCall] when the dashboard rings the phones.
   /// The stream ends when the connection drops; listen again to reconnect.
-  Stream<int> changes() async* {
+  Stream<ServerEvent> changes() async* {
     final request = http.Request('GET', _endpoint('events'))
       ..headers.addAll({'Accept': 'text/event-stream'});
     final response = await _client.send(request).timeout(timeout);
@@ -175,10 +205,12 @@ class SaolApi {
         .handleError((Object _) {}, test: (e) => e is http.ClientException);
     await for (final line in lines) {
       if (line.isEmpty) {
-        if (event == 'change' || event == 'hello') {
+        if (event == 'change' || event == 'hello' || event == 'call') {
           try {
             final json = jsonObject(jsonDecode(data.toString()));
-            yield jsonNumber(json['revision']).toInt();
+            yield event == 'call'
+                ? IncomingCall.fromJson(json)
+                : RevisionEvent(jsonNumber(json['revision']).toInt());
           } on FormatException {
             // Ignore a malformed event; the next poll catches up.
           }

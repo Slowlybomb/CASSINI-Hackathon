@@ -57,7 +57,7 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `POST /floods` | Create: `{ "name", "geometry", "source"?, "observedAt"?, "attribution"? }` → 201 Feature |
 | `GET` / `PATCH` / `DELETE /floods/{id}` | As for refuges |
 | `GET /updates?since={revision}` | Changes after a revision, including deletions. Omit `since` for a full snapshot. |
-| `GET /events` | Server-sent events: `change` with `{ "revision" }` after every write |
+| `GET /events` | Server-sent events: `change` with `{ "revision" }` after every write, `call` for a [simulated call](#simulated-calls) |
 | `GET /estimates` | Current published model estimates as a GeoJSON FeatureCollection. |
 | `PUT /estimates/{model}/{region}` | Publish or clear one model layer. Requires `Authorization: Bearer <token>`. |
 | `POST /demo/kherson` | With `SAOL_KHERSON_DEMO=1`, publish the exercise stage from `{ "stage": "initial" \| "closure" \| "off" }`. Returns the selected stage. |
@@ -167,6 +167,16 @@ Restart the server after changing settings; on start it says whether SMS alerts 
 - **Errors:** each recipient succeeds or fails on its own. The answer is 200 if any succeeded, 502 if all failed, with Vonage's reason per recipient.
 
 SMS needs the mobile phone network. It suits alerting known responders while the network is up, not public warnings: public warnings in the EU go out through cell broadcast (EU-Alert).
+
+## Simulated calls
+
+The dashboard's **Ring app phones** button rings the SAOL app on every phone listening to `GET /events`. The phone network isn't used, and the call costs nothing. The app shows a full-screen incoming call and loops a ring tone (`app/assets/sounds/ringtone.wav`) until the call is answered or declined. Answer plays the pre-made attention message (`app/assets/sounds/attention.m4a`) once and shows the typed message. A phone only rings while the app is open and connected to this server.
+
+| Method and path | Does |
+| --- | --- |
+| `POST /calls` | `{ "message": "…" }` (optional, at most 320 characters) → `{ "id", "phones" }`, where `phones` is how many apps were listening. Needs the authority key. |
+
+Each listening app receives `event: call` with `data: { "id", "message", "at", "simulated": true }`.
 
 ## Code layout
 

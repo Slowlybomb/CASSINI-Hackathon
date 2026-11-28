@@ -355,7 +355,7 @@
   position: absolute;
   left: var(--margin);
   bottom: 10px;
-  max-width: calc(100% - 240px);
+  max-width: calc(100% - 280px);
   padding: 3px 8px;
   background: var(--surface);
   border-radius: 6px;
@@ -364,8 +364,10 @@
   z-index: 2;
 }
 
+.credit-line a { color: inherit; }
+
 .has-field-reports .credit-line {
-  max-width: calc(100% - var(--panel-width) - 252px);
+  max-width: calc(100% - var(--panel-width) - 292px);
 }
 
 /* ---------------------------------------------------------------- Map markers */

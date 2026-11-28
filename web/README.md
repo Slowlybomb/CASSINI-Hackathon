@@ -24,6 +24,8 @@ npm run tunnel     # public address via ngrok (see Presenting over ngrok)
 
 The dashboard opens on an interactive satellite globe centered on Kherson. Drag to rotate the globe. Select the **Kherson flood** map pin or the matching camera button to fly into the affected area, and use **Globe** to zoom back out. Switch between **Map** and **Satellite** without moving the camera. The basemaps need an internet connection.
 
+Select **3D Terrain** to tilt the view and show elevation and shaded relief beneath either basemap. From the globe, this brings you into Kherson. Refuges, hazard outlines and routes remain interactive. Select **Globe** to return to the overview. The 3D view uses [Mapterhorn elevation tiles](https://mapterhorn.com/data-access/) at their original vertical scale and needs an internet connection.
+
 The simulated field feed runs on the incident's own timeline (7 June 2023, one incident minute per second). The bundled flood keeps its observation time on that timeline. Published flood areas appear alongside it in the live view, with their own observation times and sources. Refuges and incidents always show the latest server state, including when you look back at the simulated timeline.
 
 | Area | Contents |
@@ -43,6 +45,8 @@ Times are in UTC.
 3. Send. The dialog shows whether each SMS was sent.
 
 It needs the authority key, and Vonage set up on the server: see [server/README.md](../server/README.md#alerts-by-sms).
+
+**Ring app phones** in the same dialog places a simulated call. It's free and works without Vonage. Every phone that has the SAOL app open and connected to the server rings with a pre-made sound, and Answer shows the message. See [server/README.md](../server/README.md#simulated-calls).
 
 ### Adding incidents and refuges
 
@@ -94,7 +98,7 @@ On the free plan, ngrok allows about 1 GB of traffic a month. Map tiles load dir
 
 ```
 src/
-  alerts/    the Send alert (SMS) dialog and its message text
+  alerts/    the Send alert dialog (SMS and simulated app calls) and its message text
   api/       SAOL server client: records, requests, live updates
   data/      scenario parsing and validation, event model, formatting
   editing/   drafts: refuges being placed and incidents being drawn

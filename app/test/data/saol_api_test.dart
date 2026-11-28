@@ -69,7 +69,7 @@ void main() {
     expect(garbled.changesSince(0), throwsA(isA<SaolApiException>()));
   });
 
-  test('reads revisions from the live event stream', () async {
+  test('reads revisions and calls from the live event stream', () async {
     final api = SaolApi(
       Uri.parse('http://10.0.0.2:8787'),
       client: MockClient.streaming((request, _) async {
@@ -77,11 +77,22 @@ void main() {
         const body =
             'event: hello\ndata: {"revision":4}\n\n'
             ': keep-alive\n\n'
-            'event: change\ndata: {"revision":5}\n\n';
+            'event: change\ndata: {"revision":5}\n\n'
+            'event: call\ndata: {"id":"c1","message":"Go to School No. 12"}\n\n';
         return http.StreamedResponse(Stream.value(utf8.encode(body)), 200);
       }),
     );
 
-    expect(await api.changes().toList(), [4, 5]);
+    final events = await api.changes().toList();
+    expect(
+      [
+        for (final e in events)
+          if (e is RevisionEvent) e.revision,
+      ],
+      [4, 5],
+    );
+    final call = events.last as IncomingCall;
+    expect(call.id, 'c1');
+    expect(call.message, 'Go to School No. 12');
   });
 }

@@ -126,6 +126,11 @@ export async function sendAlert(contactIds: string[], message: string): Promise<
   }
 }
 
+/** Rings every SAOL app connected to the server (a simulated call). Resolves with how many phones were listening. */
+export async function ringPhones(message: string): Promise<number> {
+  return (await request<{ phones: number }>('POST', '/calls', { message })).phones;
+}
+
 class AlertsFailed extends ApiError {
   readonly results: AlertResult[];
   constructor(results: AlertResult[]) {

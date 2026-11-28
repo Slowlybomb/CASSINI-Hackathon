@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../data/geo.dart';
 import '../data/local_store.dart';
 import '../data/road_router.dart';
+import '../data/saol_api.dart';
 import '../data/map_feature.dart';
 import '../data/region_config.dart';
 import '../data/server_discovery.dart';
@@ -18,6 +19,7 @@ import '../data/sync_controller.dart';
 import 'feature_details.dart';
 import 'hazard_map.dart';
 import 'how_it_works.dart';
+import 'incoming_call_screen.dart';
 
 /// The app's main screen: refuges and incidents from the SAOL server on an
 /// offline-capable map.
@@ -33,6 +35,8 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
   RegionConfig? _region;
   SyncController? _sync;
   StreamSubscription<Arrival>? _arrivals;
+  StreamSubscription<IncomingCall>? _calls;
+  bool _callShowing = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivity;
   bool _online = true;
   bool _onWifi = false;
@@ -101,6 +105,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     });
     sync.addListener(_onSync);
     _arrivals = sync.arrivals.listen(_onArrival);
+    _calls = sync.calls.listen(_onCall);
     _region = region;
     if (region.simulatedLocation case (final lon, final lat)) {
       final place = region.simulatedLocationLabel;
@@ -236,12 +241,24 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     });
   }
 
+  /// Rings for a simulated call from the dashboard; one call at a time.
+  Future<void> _onCall(IncomingCall call) async {
+    if (!mounted || _callShowing) return;
+    _callShowing = true;
+    try {
+      await IncomingCallScreen.show(context, call);
+    } finally {
+      _callShowing = false;
+    }
+  }
+
   @override
   void dispose() {
     _carousel.dispose();
     _bannerTimer?.cancel();
     _highlightTimer?.cancel();
     unawaited(_arrivals?.cancel());
+    unawaited(_calls?.cancel());
     unawaited(_connectivity?.cancel());
     _sync?.removeListener(_onSync);
     _sync?.dispose();

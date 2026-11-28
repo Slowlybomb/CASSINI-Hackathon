@@ -7,6 +7,7 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  audioplayers: ^6.7.1
   connectivity_plus: ^7.3.2
   flutter:
     sdk: flutter
@@ -29,3 +30,5 @@ flutter:
     - assets/config/region.json
     - assets/config/roads.json
     - assets/map_styles/satellite.json
+    - assets/sounds/attention.m4a
+    - assets/sounds/ringtone.wav

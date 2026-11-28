@@ -1,7 +1,8 @@
 // The HTTP API. See server/README.md for the endpoints.
 
+import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { createAlertService, InvalidAlert, maskNumber, type AlertService } from './alerts.ts';
+import { createAlertService, InvalidAlert, MAX_SMS_LENGTH, maskNumber, type AlertService } from './alerts.ts';
 import { hasWriteKey, isWrite } from './auth.ts';
 import { collection, estimateFeatures, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
 import { loadKhersonDemo } from './kherson-demo.ts';
@@ -145,7 +146,18 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       return { status: results.some((r) => r.ok) ? 200 : 502, body: { results } };
     }],
 
-    // Live notifications (server-sent events): "change" with the new revision.
+    // Simulated call: rings every SAOL app connected to /events (authority key needed).
+    ['POST', /^\/calls$/, async (req) => {
+      const body = (await readJson(req)) as { message?: unknown } | null;
+      const message = typeof body?.message === 'string' ? body.message.trim() : '';
+      if (message.length > MAX_SMS_LENGTH) throw new InvalidInput(`message must be at most ${MAX_SMS_LENGTH} characters`);
+      const call = { id: randomUUID(), message, at: new Date().toISOString(), simulated: true };
+      for (const response of streams) response.write(`event: call\ndata: ${JSON.stringify(call)}\n\n`);
+      return ok({ id: call.id, phones: streams.size });
+    }],
+
+    // Live notifications (server-sent events): "change" with the new revision,
+    // "call" for a simulated call.
     ['GET', /^\/events$/, () => ({ stream: true })],
   ];
 

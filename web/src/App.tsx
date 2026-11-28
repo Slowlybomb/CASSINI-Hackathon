@@ -103,6 +103,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
 
   const [selection, setSelection] = useState<Selection | null>(null);
   const [focus, setFocus] = useState<FocusRequest | null>(null);
+  const [terrain, setTerrain] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reportsOpen, setReportsOpen] = useState(false);
   const [situationOpen, setSituationOpen] = useState(false);
@@ -173,6 +174,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         incidents={server.incidents}
         draft={draft}
         basemap={basemap}
+        terrain={terrain}
         selection={selection}
         focus={focus}
         reportsOpen={reportsOpen}
@@ -194,8 +196,13 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         onBasemap={switchBasemap}
       />
       <div className="segmented camera-controls" role="group" aria-label="Map view">
-        <button disabled={isDrawing(draft)} onClick={() => setFocus({ type: 'globe' })}>Globe</button>
+        <button disabled={isDrawing(draft)} onClick={() => {
+          setTerrain(false);
+          setFocus({ type: 'globe' });
+        }}>Globe</button>
         <button onClick={focusScenario}>{scenario.manifest.title}</button>
+        <button aria-pressed={terrain} className={terrain ? 'is-selected' : undefined}
+          onClick={() => setTerrain((enabled) => !enabled)}>3D Terrain</button>
       </div>
       <button className="situation-tab button-quiet" aria-expanded={situationOpen} onClick={() => {
         setSituationOpen(!situationOpen);
@@ -264,7 +271,7 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         />
       )}
       {server.keyPromptOpen && <KeyPrompt onSubmit={server.enterKey} onCancel={server.closeKeyPrompt} />}
-      <CreditLine basemap={basemap?.attribution} data={[...floodCredits].join(' · ')} />
+      <CreditLine basemap={basemap?.attribution} data={[...floodCredits].join(' · ')} terrain={terrain} />
     </div>
   );
 }
