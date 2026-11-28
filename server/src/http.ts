@@ -29,7 +29,7 @@ class HttpError extends Error {
 export interface ApiOptions {
   /** When set, adding, changing and deleting need `Authorization: Bearer <key>`. */
   writeKey?: string;
-  /** SMS and calls. Without it, the alert endpoints report that alerts aren't set up. */
+  /** SMS alerts. Without it, the alert endpoints report that alerts aren't set up. */
   alerts?: AlertService;
   /** Allow publishing the Kherson exercise stage (POST /demo/kherson). */
   khersonDemo?: boolean;
@@ -112,16 +112,15 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       });
     }],
 
-    // Alerts by SMS and phone call (authority key needed, also for reading).
+    // Alerts by SMS (authority key needed, also for reading).
     ['GET', /^\/alerts$/, () => ok({
       configured: alerts.configured,
       provider: alerts.provider,
-      channels: alerts.channels,
       contacts: alerts.contacts.map((c) => ({ id: c.id, name: c.name, number: maskNumber(c.number) })),
     })],
     ['POST', /^\/alerts$/, async (req) => {
-      const body = (await readJson(req)) as { channel?: unknown; contactIds?: unknown; message?: unknown } | null;
-      const results = await alerts.send(body?.channel as 'sms' | 'call', body?.contactIds as string[], body?.message as string);
+      const body = (await readJson(req)) as { contactIds?: unknown; message?: unknown } | null;
+      const results = await alerts.send(body?.contactIds as string[], body?.message as string);
       return { status: results.some((r) => r.ok) ? 200 : 502, body: { results } };
     }],
 

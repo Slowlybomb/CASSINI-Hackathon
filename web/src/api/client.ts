@@ -85,10 +85,8 @@ export async function deleteIncident(id: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Alerts by SMS and phone call (need the authority key)
+// Alerts by SMS (need the authority key)
 // ---------------------------------------------------------------------------
-
-export type AlertChannel = 'sms' | 'call';
 
 export interface AlertContact {
   id: string;
@@ -108,8 +106,6 @@ export interface AlertSetup {
   configured: boolean;
   /** e.g. "Vonage"; null when alerts are off. */
   provider: string | null;
-  /** What the provider can do: SMS, calls, or both. */
-  channels: AlertChannel[];
   contacts: AlertContact[];
 }
 
@@ -118,9 +114,9 @@ export async function listAlertContacts(): Promise<AlertSetup> {
 }
 
 /** Sends to each contact. Resolves with a result per contact, even when some fail. */
-export async function sendAlert(channel: AlertChannel, contactIds: string[], message: string): Promise<AlertResult[]> {
+export async function sendAlert(contactIds: string[], message: string): Promise<AlertResult[]> {
   try {
-    return (await request<{ results: AlertResult[] }>('POST', '/alerts', { channel, contactIds, message })).results;
+    return (await request<{ results: AlertResult[] }>('POST', '/alerts', { contactIds, message })).results;
   } catch (error) {
     // 502: every recipient failed; the body still lists why.
     if (error instanceof AlertsFailed) return error.results;

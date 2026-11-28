@@ -1,15 +1,14 @@
-// Send an SMS or place a phone call to chosen contacts, through the SAOL server.
+// Send an SMS to chosen contacts, through the SAOL server.
 
 import { useEffect, useState } from 'react';
 import {
   KeyRequiredError,
   listAlertContacts,
   sendAlert,
-  type AlertChannel,
   type AlertContact,
   type AlertResult,
 } from '../api/client';
-import { CALL_LIMIT, SMS_LIMIT } from './alertMessage';
+import { SMS_LIMIT } from './alertMessage';
 
 interface Props {
   initialMessage: string;
@@ -18,24 +17,22 @@ interface Props {
 }
 
 type Load = { state: 'loading' } | { state: 'off' } | { state: 'locked' } | { state: 'error'; message: string }
-  | { state: 'ready'; provider: string; channels: AlertChannel[]; contacts: AlertContact[] };
+  | { state: 'ready'; provider: string; contacts: AlertContact[] };
 
 export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const [channel, setChannel] = useState<AlertChannel>('sms');
   const [message, setMessage] = useState(initialMessage);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<AlertResult[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const limit = channel === 'sms' ? SMS_LIMIT : CALL_LIMIT;
+  const limit = SMS_LIMIT;
 
   useEffect(() => {
     listAlertContacts().then(
-      ({ configured, provider, channels, contacts }) => {
-        if (!configured || channels.length === 0) return setLoad({ state: 'off' });
-        setLoad({ state: 'ready', provider: provider ?? 'the provider', channels, contacts });
-        setChannel(channels[0]);
+      ({ configured, provider, contacts }) => {
+        if (!configured) return setLoad({ state: 'off' });
+        setLoad({ state: 'ready', provider: provider ?? 'the provider', contacts });
         setChosen(new Set(contacts.map((c) => c.id)));
       },
       (e) => setLoad(e instanceof KeyRequiredError ? { state: 'locked' } : { state: 'error', message: String(e?.message ?? e) }),
@@ -46,7 +43,7 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
     setSending(true);
     setError(null);
     try {
-      setResults(await sendAlert(channel, [...chosen], message.trim()));
+      setResults(await sendAlert([...chosen], message.trim()));
     } catch (e) {
       if (e instanceof KeyRequiredError) onNeedKey();
       else setError(e instanceof Error ? e.message : String(e));
@@ -76,7 +73,7 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
 
         {load.state === 'loading' && <p className="muted small">Loading contacts…</p>}
         {load.state === 'off' && (
-          <p className="muted small">SMS and calls aren’t set up on the server. Add the Vonage settings to server/.env and restart it.</p>
+          <p className="muted small">SMS isn’t set up on the server. Add the Vonage settings to server/.env and restart it.</p>
         )}
         {load.state === 'locked' && (
           <p className="muted small">
@@ -99,24 +96,16 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
               ))}
             </fieldset>
 
-            <div className="segmented" role="radiogroup" aria-label="How to send">
-              {load.channels.map((c) => (
-                <button key={c} type="button" role="radio" aria-checked={channel === c} className={channel === c ? 'is-selected' : ''} onClick={() => setChannel(c)}>
-                  {c === 'sms' ? 'SMS' : 'Phone call'}
-                </button>
-              ))}
-            </div>
 
             <label className="alert-message">
-              <span className="muted small">{channel === 'sms' ? 'Message' : 'Message (read aloud twice)'}</span>
+              <span className="muted small">Message</span>
               <textarea rows={4} value={message} maxLength={limit} onChange={(e) => setMessage(e.target.value)} placeholder="What should they know or do?" />
               <span className={`muted small${message.length > limit ? ' alert-text' : ''}`}>{message.length}/{limit}</span>
             </label>
 
             {error && <p className="alert-text small">{error}</p>}
             <p className="muted small">
-              Sent through {load.provider}. Messages and calls cost money, and a free trial only reaches verified numbers.
-              {!load.channels.includes('call') && ' Calls aren’t set up on the server.'}
+              Sent through {load.provider}. Messages cost money, and a free trial only reaches verified numbers.
             </p>
 
             <div className="form-actions">
@@ -125,7 +114,7 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
                 className="button-primary"
                 disabled={sending || chosen.size === 0 || !message.trim() || message.length > limit}
               >
-                {sending ? 'Sending…' : channel === 'sms' ? `Send SMS (${chosen.size})` : `Call (${chosen.size})`}
+                {sending ? 'Sending…' : `Send SMS (${chosen.size})`}
               </button>
               <button type="button" className="button-quiet" onClick={onClose}>Cancel</button>
             </div>
@@ -137,7 +126,7 @@ export function AlertDialog({ initialMessage, onNeedKey, onClose }: Props) {
             <ul className="alert-results">
               {results.map((r) => (
                 <li key={r.contactId} className={r.ok ? '' : 'alert-text'}>
-                  {r.ok ? '✓' : '✗'} {r.name}: {r.ok ? (channel === 'sms' ? 'SMS sent' : 'calling') : r.error}
+                  {r.ok ? '✓' : '✗'} {r.name}: {r.ok ? 'SMS sent' : r.error}
                 </li>
               ))}
             </ul>

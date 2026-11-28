@@ -3,7 +3,6 @@
 import { capitalise, INCIDENT_TYPE_LABELS, type Incident, type Refuge } from '../api/types';
 
 export const SMS_LIMIT = 320;   // matches the server: two SMS segments
-export const CALL_LIMIT = 600;  // about 40 seconds of speech
 
 export function messageAbout(subject: Incident | Refuge | null): string {
   if (!subject) return '';

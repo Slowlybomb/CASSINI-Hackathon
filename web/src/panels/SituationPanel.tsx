@@ -77,7 +77,7 @@ export function SituationPanel(props: Props) {
         {connection === 'online' ? 'Connected to SAOL server' : connection === 'connecting' ? 'Connecting to SAOL server…' : 'SAOL server unreachable · refuges and incidents can’t be changed'}
       </p>
       <p className="lock-row">
-        <span className="muted small">SMS and calls to the team</span>
+        <span className="muted small">SMS to the team</span>
         <button className="button-quiet button-small-inline" disabled={connection !== 'online'} onClick={props.onSendAlert}>Send alert</button>
       </p>
       {connection === 'online' && props.locked && (
