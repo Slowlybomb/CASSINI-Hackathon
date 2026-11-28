@@ -35,6 +35,8 @@ interface Props {
   onAddIncident(shape: Shape): void;
   onUnlock(): void;
   onSendAlert(): void;
+  onConfirmProposal(id: string): void;
+  onDismissProposal(id: string): void;
 }
 
 const SHAPES: Shape[] = ['Point', 'LineString', 'Polygon'];
@@ -51,6 +53,9 @@ export function SituationPanel(props: Props) {
     .filter((i) => i.status === 'active')
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.reportedAt.localeCompare(a.reportedAt));
   const resolved = incidents.filter((i) => i.status === 'resolved');
+  const proposals = incidents
+    .filter((i) => i.status === 'proposed')
+    .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.title.localeCompare(b.title));
 
   const incidentRow = (incident: Incident) => (
     <li key={incident.id}>
@@ -156,6 +161,35 @@ export function SituationPanel(props: Props) {
                 {SHAPE_LABELS[shape]}
               </button>
             ))}
+          </div>
+        )}
+        {proposals.length > 0 && (
+          <div className="review-list" aria-label="Incidents to review">
+            <p className="small review-heading">
+              To review ({proposals.length}) <span className="muted">· suggested automatically, not shown on phones</span>
+            </p>
+            <ul className="list">
+              {proposals.map((incident) => (
+                <li key={incident.id} className="review-row">
+                  <button
+                    className={`list-row${isSelected('incident', incident.id) ? ' is-selected' : ''}`}
+                    onClick={() => onSelect({ type: 'incident', id: incident.id })}
+                  >
+                    <span className={`swatch swatch-severity-${incident.severity}`} aria-hidden="true" />
+                    <span className="list-row-text">
+                      <span className="list-row-title">{incident.title}</span>
+                      <span className="muted small">{INCIDENT_TYPE_LABELS[incident.type]} · proposed</span>
+                    </span>
+                  </button>
+                  <span className="review-actions">
+                    <button className="button-quiet button-small-inline" disabled={!canEdit}
+                      onClick={() => props.onConfirmProposal(incident.id)}>Confirm</button>
+                    <button className="button-quiet button-small-inline" disabled={!canEdit}
+                      onClick={() => props.onDismissProposal(incident.id)}>Dismiss</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
         {active.length === 0

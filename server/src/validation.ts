@@ -6,6 +6,7 @@ import {
   type FloodAreaInput,
   type FloodGeometry,
   INCIDENT_STATUSES,
+  REVIEWED_STATUSES,
   INCIDENT_TYPES,
   REFUGE_STATUSES,
   SEVERITIES,
@@ -62,7 +63,7 @@ export function incidentPatch(body: unknown): Partial<IncidentInput> {
   const patch: Partial<IncidentInput> = {};
   if (b.type !== undefined) patch.type = oneOf(b.type, INCIDENT_TYPES, 'type');
   if (b.severity !== undefined) patch.severity = oneOf(b.severity, SEVERITIES, 'severity');
-  if (b.status !== undefined) patch.status = oneOf(b.status, INCIDENT_STATUSES, 'status');
+  if (b.status !== undefined) patch.status = oneOf(b.status, REVIEWED_STATUSES, 'status');
   if (b.title !== undefined) patch.title = text(b.title, 'title', 160);
   if (b.description !== undefined) patch.description = text(b.description, 'description', MAX_TEXT, true);
   if (b.geometry !== undefined) patch.geometry = geometry(b.geometry);

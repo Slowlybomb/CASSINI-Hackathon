@@ -1,6 +1,11 @@
-# Flood extent fetcher
+# Flood tools
 
-Loads the observed flood from the June 2023 Kakhovka dam breach into the [SAOL server](../server/README.md), so the dashboard and the phone app receive it as live server data instead of a file built into either app.
+Two scripts that feed the [SAOL server](../server/README.md):
+
+- `fetch.py` loads the observed flood from the June 2023 Kakhovka dam breach, so the dashboard and the phone app receive it as live server data instead of a file built into either app.
+- `bridges.py` proposes bridge incidents where that flood water reached a bridge, for authorities to review.
+
+## Flood extent (`fetch.py`)
 
 `fetch.py`:
 1. Downloads UNOSAT's public analysis of the event (FL20230606UKR, about 45 MB, once; kept in `floods/.cache/`, which git ignores).
@@ -25,7 +30,31 @@ python floods/fetch.py --dry-run flood.geojson           # write the result, don
 
 The server must be running. Adding or replacing a flood area needs the authority key, which `fetch.py` reads from `SAOL_WRITE_KEY` or `server/.env`.
 
-To use a different layer, date or area, edit the settings at the top of `fetch.py`: `LAYER`, `OBSERVED_AT`, `SOURCE` and `REGION`.
+To use a different layer, date or area for the flood, edit the settings at the top of `fetch.py`: `LAYER`, `OBSERVED_AT`, `SOURCE` and `REGION`.
+
+## Bridges the flood reached (`bridges.py`)
+
+Checks OpenStreetMap road bridges against the flood areas on the server and files a **proposed** "Bridge closed" incident for each bridge the water reached:
+
+- **High severity:** water over the deck.
+- **Medium severity:** water within 50 m of either end, so the approach was flooded.
+
+Proposals wait in the dashboard's **To review** list. Authorities confirm or dismiss each one, and phones only receive confirmed incidents.
+
+```sh
+python floods/bridges.py --dry-run           # list what would be proposed
+python floods/bridges.py                     # add the proposals
+python floods/bridges.py --include-estimates # also use AI flood estimates
+python floods/bridges.py --include-minor     # also farm tracks and service roads
+```
+
+- **Grouping:** same-named pieces within 250 m count as one bridge. OpenStreetMap maps carriageways separately, and leaves gaps where spans are missing.
+- **Reruns:** reruns skip bridges already proposed, confirmed or resolved. Each proposal records its OpenStreetMap ways (`osm:way/…`).
+- **Limits:** this shows where water was, not damage. A bridge can stand in floodwater or fail without water around it. OpenStreetMap may also list bridges that no longer exist: on the Kakhovka data, the Antonivskyi and Darivka bridges, destroyed in 2022, come up as flooded. Every proposal says this in its description.
+
+On the Kakhovka flood of 7 June 2023, 20 of 73 road bridges were reached.
+
+Bridge data © OpenStreetMap contributors (ODbL).
 
 ## Credit
 

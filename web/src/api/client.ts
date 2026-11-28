@@ -39,7 +39,7 @@ export async function loadSnapshot() {
     estimates?: FeatureCollection;
     scenario?: FeatureCollection;
     demoStage?: KhersonStage;
-  }>('GET', '/updates');
+  }>('GET', '/updates?proposed=1');  // proposals included for the review list
   return {
     refuges: body.refuges.features.map(refugeFrom),
     incidents: body.incidents.features.map(incidentFrom),

@@ -113,13 +113,16 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       const since = Number(url.searchParams.get('since') ?? '0');
       if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'since must be a revision number (0 or more)');
       const changes = store.changesSince(since);
+      // Proposals wait for review; phones never receive them. The dashboard asks with ?proposed=1.
+      const withProposals = url.searchParams.get('proposed') === '1';
       const replay = store.khersonReplay();
       const scenario = demo && replay.revision > since ? demo.featuresFor[replay.stage] : null;
       const scenarioIds = new Set(scenario?.map((feature) => feature.id));
       return ok({
         revision: changes.revision,
         refuges: collection(changes.refuges.filter((r) => !r.deletedAt).map(refugeFeature)),
-        incidents: collection(changes.incidents.filter((i) => !i.deletedAt).map(incidentFeature)),
+        incidents: collection(changes.incidents
+          .filter((i) => !i.deletedAt && (withProposals || i.status !== 'proposed')).map(incidentFeature)),
         floods: collection(changes.floodAreas.filter((f) => !f.deletedAt).map(floodAreaFeature)),
         estimates: collection(estimateFeatures(changes.estimates)),
         ...(khersonDemoEnabled ? { demoStage: replay.stage } : {}),
@@ -237,11 +240,12 @@ function found<T>(value: T | null): T {
   return value;
 }
 
-function statusFilter(url: URL): 'active' | 'resolved' | undefined {
+/** `?status=`: active, resolved, proposed or all. Without it: active and resolved, never proposals. */
+function statusFilter(url: URL): 'active' | 'resolved' | 'proposed' | 'all' | 'published' {
   const status = url.searchParams.get('status');
-  if (status === null || status === 'all') return undefined;
-  if (status === 'active' || status === 'resolved') return status;
-  throw new HttpError(400, 'status must be active, resolved or all');
+  if (status === null) return 'published';
+  if (status === 'active' || status === 'resolved' || status === 'proposed' || status === 'all') return status;
+  throw new HttpError(400, 'status must be active, resolved, proposed or all');
 }
 
 async function readJson(request: IncomingMessage): Promise<unknown> {

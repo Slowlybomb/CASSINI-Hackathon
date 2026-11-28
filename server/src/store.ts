@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { Estimate, EstimateInput, EstimateModel, FloodArea, FloodAreaInput, Incident, IncidentInput, Refuge, RefugeInput } from './types.ts';
+import type { Estimate, EstimateInput, EstimateModel, FloodArea, FloodAreaInput, Incident, IncidentInput, Refuge, RefugeInput, IncidentStatus } from './types.ts';
 
 const SCHEMA_VERSION = 3;
 
@@ -221,10 +221,13 @@ export class Store {
   // Incidents
   // -------------------------------------------------------------------------
 
-  listIncidents(status?: 'active' | 'resolved'): Incident[] {
-    const rows = status
-      ? this.db.prepare('SELECT * FROM incidents WHERE deleted_at IS NULL AND status = ? ORDER BY reported_at DESC').all(status)
-      : this.db.prepare('SELECT * FROM incidents WHERE deleted_at IS NULL ORDER BY reported_at DESC').all();
+  /** Incidents by status. `published` (the default) is active and resolved: everything but proposals. */
+  listIncidents(status: IncidentStatus | 'published' | 'all' = 'published'): Incident[] {
+    const rows = status === 'all'
+      ? this.db.prepare('SELECT * FROM incidents WHERE deleted_at IS NULL ORDER BY reported_at DESC').all()
+      : status === 'published'
+        ? this.db.prepare(`SELECT * FROM incidents WHERE deleted_at IS NULL AND status != 'proposed' ORDER BY reported_at DESC`).all()
+        : this.db.prepare('SELECT * FROM incidents WHERE deleted_at IS NULL AND status = ? ORDER BY reported_at DESC').all(status);
     return (rows as unknown as IncidentRow[]).map(toIncident);
   }
 

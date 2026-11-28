@@ -880,3 +880,34 @@ always paired with a text chip. */
   list-style: none;
   line-height: 1.8;
 }
+
+/* ---------------------------------------------------------------- Review list */
+
+.review-list {
+  margin: 0 -14px 10px;
+  padding: 8px 14px;
+  background: rgba(229, 168, 35, 0.08);
+  border-left: 3px solid var(--alert);
+}
+
+.review-heading {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.review-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-row .list-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.review-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

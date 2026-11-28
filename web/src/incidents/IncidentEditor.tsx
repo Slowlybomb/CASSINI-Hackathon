@@ -28,7 +28,9 @@ interface Props {
 export function IncidentEditor({ initial, isNew, reportedAt, onSave, onDelete, onCancel }: Props) {
   const [type, setType] = useState<IncidentType>(initial.type);
   const [severity, setSeverity] = useState<Severity>(initial.severity);
-  const [status, setStatus] = useState<IncidentStatus>(initial.status);
+  // Saving a proposal confirms it: it becomes active unless set to resolved.
+  const isProposal = initial.status === 'proposed';
+  const [status, setStatus] = useState<IncidentStatus>(isProposal ? 'active' : initial.status);
   const [title, setTitle] = useState(initial.title);
   const [description, setDescription] = useState(initial.description);
   const [saving, setSaving] = useState(false);
@@ -96,7 +98,7 @@ export function IncidentEditor({ initial, isNew, reportedAt, onSave, onDelete, o
 
       <div className="form-actions">
         <button type="submit" className="button-primary" disabled={saving || !title.trim()}>
-          {saving ? 'Saving…' : isNew ? 'Save incident' : 'Save'}
+          {saving ? 'Saving…' : isNew ? 'Save incident' : isProposal ? 'Confirm and save' : 'Save'}
         </button>
         <button type="button" className="button-quiet" onClick={onCancel}>Cancel</button>
         {onDelete && (

@@ -16,8 +16,14 @@ export type IncidentType = (typeof INCIDENT_TYPES)[number];
 export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-export const INCIDENT_STATUSES = ['active', 'resolved'] as const;
+/**
+ * `proposed`: suggested automatically (e.g. a bridge the flood reached) and waiting
+ * for an authority to confirm it. Proposals are left out of what phones receive.
+ */
+export const INCIDENT_STATUSES = ['active', 'resolved', 'proposed'] as const;
 export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
+/** A reviewed incident can be active or resolved, but never go back to proposed. */
+export const REVIEWED_STATUSES = ['active', 'resolved'] as const;
 
 export type Position = [number, number];  // [longitude, latitude]
 

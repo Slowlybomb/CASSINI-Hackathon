@@ -219,6 +219,8 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         onAddIncident={(shape: Shape) => startDraft({ kind: 'incident', shape, points: [], done: false })}
         onUnlock={server.openKeyPrompt}
         onSendAlert={() => setAlertOpen(true)}
+        onConfirmProposal={(id) => void server.updateIncident(id, { status: 'active' })}
+        onDismissProposal={(id) => { setSelection(null); void server.deleteIncident(id); }}
       />
       {draft && isDrawing(draft) && (
         <DrawingBar

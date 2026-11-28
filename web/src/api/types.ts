@@ -20,8 +20,10 @@ export type IncidentType = (typeof INCIDENT_TYPES)[number];
 export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
+/** `proposed`: suggested automatically and waiting for review. Phones never see proposals. */
+export type IncidentStatus = 'active' | 'resolved' | 'proposed';
+/** Statuses an authority can set; a proposal is confirmed by making it active. */
 export const INCIDENT_STATUSES = ['active', 'resolved'] as const;
-export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
 
 export type IncidentGeometry =
   | { type: 'Point'; coordinates: Position }

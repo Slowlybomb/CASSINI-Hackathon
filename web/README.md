@@ -36,6 +36,16 @@ The SAOL server supplies observed flood areas from UNOSAT's 7 June 2023 survey. 
 
 Times are in UTC.
 
+### Reviewing automatic proposals
+
+Incidents suggested automatically, such as bridges the flood reached (from [`floods/bridges.py`](../floods/README.md#bridges-the-flood-reached-bridgespy)), appear under **Incidents → To review**. They're not on the map and not sent to phones.
+
+- **Confirm** makes the incident active.
+- **Dismiss** deletes it.
+- Opening a proposal shows its reasoning. Saving it there confirms it.
+
+Both need the authority key.
+
 ### Sending alerts
 
 **Send alert** in the left panel texts team members through the SAOL server:
