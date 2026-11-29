@@ -47,6 +47,52 @@ void main() {
     expect(changes.features.single.id, 'r1');
   });
 
+  test('reads the fire replay layers and their deletions', () async {
+    final square = [
+      [
+        [32.77, 46.53],
+        [32.78, 46.53],
+        [32.78, 46.54],
+        [32.77, 46.53],
+      ],
+    ];
+    Map<String, dynamic> fire(String id, {bool estimated = false}) => {
+      'type': 'Feature',
+      'id': id,
+      'geometry': {'type': 'Polygon', 'coordinates': square},
+      'properties': {
+        'id': id,
+        'kind': 'fire',
+        'label': id,
+        'source': 'SAOL fire replay',
+        'observedAt': '2023-06-06T11:56:00Z',
+        'simulated': true,
+        if (estimated) 'estimated': true,
+      },
+    };
+    final changes = ServerChanges.fromJson({
+      ...updates(9),
+      'fires': {
+        'type': 'FeatureCollection',
+        'features': [
+          fire('fire-replay-burnt'),
+          fire('fire-replay-forecast', estimated: true),
+        ],
+      },
+      'deleted': {
+        'fires': ['old-fire'],
+      },
+    });
+
+    expect(changes.features.map((f) => f.id), [
+      'fire-replay-burnt',
+      'fire-replay-forecast',
+    ]);
+    expect(changes.features.every((f) => f.kind == 'fire'), isTrue);
+    expect(changes.features.last.estimated, isTrue);
+    expect(changes.deletedIds, contains('old-fire'));
+  });
+
   test('reports server errors and unreadable data clearly', () async {
     final failing = SaolApi(
       Uri.parse('http://10.0.0.2:8787'),

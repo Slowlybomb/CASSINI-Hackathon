@@ -16,6 +16,8 @@ import {
   type RefugeInput,
   REPLAY_PHASES,
   type ReplayFrameInput,
+  type ReplayHazard,
+  type ReplayInfo,
   type ReplayStep,
 } from './types.ts';
 
@@ -103,7 +105,7 @@ export function floodAreaPatch(body: unknown): Partial<FloodAreaInput> {
   return nonEmpty(patch);
 }
 
-/** A flood replay frame for PUT /flood-replay/frames/{n}. */
+/** A replay frame for PUT /flood-replay/frames/{n} or /fire-replay/frames/{n}. */
 export function replayFrameInput(body: unknown): ReplayFrameInput {
   const b = object(body);
   if (typeof b.hoursAfter !== 'number' || !Number.isFinite(b.hoursAfter) || b.hoursAfter < 0) {
@@ -131,16 +133,50 @@ export function replayFrameInput(body: unknown): ReplayFrameInput {
   };
 }
 
-/** The replay step for POST /flood-replay: `{ "frame", "phase" }`, or `{ "step": null }` to end it. */
-export function replayStepInput(body: unknown, frames: number): ReplayStep | null {
+/** The replay step for POST /{hazard}-replay: `{ "frame", "phase" }`, or `{ "step": null }` to end it. */
+export function replayStepInput(body: unknown, frames: number, hazard: ReplayHazard = 'flood'): ReplayStep | null {
   const b = object(body);
   if ('step' in b && b.step === null) return null;
   if (typeof b.frame !== 'number' || !Number.isInteger(b.frame) || b.frame < 0 || b.frame >= frames) {
     throw new InvalidInput(frames === 0
-      ? 'No flood replay frames are loaded. Run floods/frames.py first.'
+      ? `No ${hazard} replay frames are loaded. Run ${hazard}s/frames.py first.`
       : `frame must be a whole number from 0 to ${frames - 1}`);
   }
   return { frame: b.frame, phase: oneOf(b.phase, REPLAY_PHASES, 'phase') };
+}
+
+/** A replay's info for PUT /{hazard}-replay/info. */
+export function replayInfoInput(body: unknown): ReplayInfo {
+  const b = object(body);
+  const comparison: Record<string, number | null> = {};
+  if (b.comparison !== undefined && b.comparison !== null) {
+    for (const [key, value] of Object.entries(object(b.comparison))) {
+      if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(key)) throw new InvalidInput('comparison keys must be short names');
+      if (value !== null && (typeof value !== 'number' || !Number.isFinite(value))) {
+        throw new InvalidInput(`comparison.${key} must be a number or null`);
+      }
+      comparison[key] = value as number | null;
+    }
+    if (Object.keys(comparison).length > 20) throw new InvalidInput('comparison has too many entries');
+  }
+  let reference: ReplayInfo['reference'] = null;
+  if (b.reference !== undefined && b.reference !== null) {
+    const r = object(b.reference);
+    reference = {
+      label: text(r.label, 'reference.label', 160),
+      source: text(r.source, 'reference.source', MAX_TEXT),
+      observedAt: timestamp(r.observedAt, 'reference.observedAt'),
+      attribution: r.attribution === undefined || r.attribution === null ? null : text(r.attribution, 'reference.attribution', 300),
+      geometry: floodGeometry(r.geometry),
+    };
+  }
+  return {
+    title: text(b.title, 'title', 160),
+    origin: b.origin === undefined || b.origin === null ? null : position(b.origin, 'origin'),
+    startedAt: timestamp(b.startedAt, 'startedAt'),
+    comparison,
+    reference,
+  };
 }
 
 export function estimateInput(body: unknown, model: EstimateModel): EstimateInput {

@@ -8,8 +8,8 @@ These basemaps are configured in [region.json](region.json) and can be saved on 
 | --- | --- |
 | Style | OpenFreeMap "Positron", `https://tiles.openfreemap.org/styles/positron` (a muted grey style, so the route and hazards stand out) |
 | Attribution | OpenFreeMap © OpenMapTiles Data from OpenStreetMap |
-| Offline use | **Allowed.** Checked 2026-11-28 against the [OpenFreeMap terms](https://openfreemap.org/tos/). Apps may let users download areas for offline use if each download is at most 3,000 tiles and 50 MB, uses at most 4 parallel requests, and sends a unique User-Agent identifying the app. The iOS app routes all map requests through `ios/Runner/MapNetworkProtocol.swift`, which sends an app User-Agent and runs at most 4 requests at once (measured peak: 4 in the simulator). This region is about 240 vector tiles (zoom 12–14, the source's maximum; higher zooms are drawn from z14 data). |
-| Bounds | W 32.45, S 46.56, E 32.75, N 46.73 (about 23 × 19 km: Kherson city, Ostriv, Korabel and the left-bank floodplain opposite) |
+| Offline use | **Allowed.** Checked 2026-11-28 against the [OpenFreeMap terms](https://openfreemap.org/tos/). Apps may let users download areas for offline use if each download is at most 3,000 tiles and 50 MB, uses at most 4 parallel requests, and sends a unique User-Agent identifying the app. The iOS app routes all map requests through `ios/Runner/MapNetworkProtocol.swift`, which sends an app User-Agent and runs at most 4 requests at once (measured peak: 4 in the simulator). This region is about 420 vector tiles (zoom 12–14, the source's maximum; higher zooms are drawn from z14 data). |
+| Bounds | W 32.45, S 46.49, E 32.82, N 46.73 (about 28 × 27 km: Kherson city, Ostriv, Korabel, the left-bank floodplain opposite, and the Oleshky Sands forest where the fire replay's fire of 6 June 2023 burnt) |
 | Zoom | 12–16 |
 
 ## Satellite basemap
@@ -20,7 +20,7 @@ These basemaps are configured in [region.json](region.json) and can be saved on 
 | Style | Bundled at `app/assets/map_styles/satellite.json`. The app loads it from `https://saol-assets.invalid/assets/map_styles/satellite.json`, a host that `MapNetworkProtocol.swift` answers from the app bundle, so MapLibre can show and download it like any HTTPS style. |
 | Attribution | EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2023) |
 | License | CC BY-NC-SA 4.0 for non-commercial use, checked 2026-11-28 against the [EOX license summary](https://cloudless.eox.at/documentation/license). Commercial use, including use by government agencies, needs an EOX commercial license. Fine for this hackathon prototype; revisit before any commercial or agency deployment. |
-| Zoom | Tiles are requested up to zoom 14. The imagery is 10 m, and a z14 tile is about 6.6 m per pixel here, so z15 and above would only be upscaled copies. Higher map zooms stretch z14 tiles. About 230 tiles per download. |
+| Zoom | Tiles are requested up to zoom 14. The imagery is 10 m, and a z14 tile is about 6.6 m per pixel here, so z15 and above would only be upscaled copies. Higher map zooms stretch z14 tiles. About 400 tiles per download. |
 | Offline use | EOX publishes no rate limits but returned HTTP 403 to a burst of about 700 z15 requests (the same tiles returned 200 moments later). Capping at z14 avoided this in three test downloads. For larger areas, ask EOX about bulk delivery (cloudless@eox.at). |
 | Date | The 2023 mosaic is built from cloud-free 2023 scenes; it is not an image of any particular day, so it can show conditions before or after an event. |
 

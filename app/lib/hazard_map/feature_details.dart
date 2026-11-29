@@ -121,7 +121,12 @@ class _FeatureCard extends StatelessWidget {
     if (feature.estimated) return ('Estimate', false);
     return switch (feature.simulated) {
       true => ('Simulated', false),
-      false => (feature.kind == 'flood' ? 'Observed' : 'Reported', true),
+      false => (
+        feature.kind == 'flood' || feature.kind == 'fire'
+            ? 'Observed'
+            : 'Reported',
+        true,
+      ),
       null => null,
     };
   }

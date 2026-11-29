@@ -10,7 +10,7 @@
 # 4. The first time (empty database), loads the observed flood and the bridge
 #    suggestions with the Python scripts in floods/. On every start, rebuilds
 #    the flood forecast replay frames (floods/frames.py), which also resets the
-#    replay to its start.
+#    replay to its start. Then builds the fire forecast replay (fires/frames.py).
 # 5. Keeps running until Ctrl-C, which stops the server.
 #
 # See RUNNING.md for what each step does by hand.
@@ -126,6 +126,15 @@ elif [[ -z "$PYTHON" ]] || ! "$PYTHON" -c 'import requests, numpy, rasterio, sha
 else
   say "Building the flood forecast replay frames…"
   "$PYTHON" "$REPO_DIR/floods/frames.py" --server "http://localhost:${PORT}" || say "Loading the frames failed; see above."
+fi
+
+# The fire forecast replay frames (fires/frames.py), rebuilt on every start from the
+# data cached in fires/.cache/ (downloaded the first time; see fires/README.md).
+if [[ -z "$PYTHON" ]] || ! "$PYTHON" -c 'import requests, numpy, rasterio, shapely, scipy, onnxruntime, geopandas, sklearn' 2>/dev/null; then
+  say "Can't build the fire forecast frames: the ML Python packages are missing (pip install -r ml/requirements.txt)."
+else
+  say "Building the fire forecast replay frames…"
+  "$PYTHON" "$REPO_DIR/fires/frames.py" --server "http://localhost:${PORT}" || say "Loading the fire frames failed; see above."
 fi
 
 # --- 5. Run until Ctrl-C ----------------------------------------------------

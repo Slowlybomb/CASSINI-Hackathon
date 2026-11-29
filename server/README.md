@@ -67,6 +67,9 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `PUT /flood-replay/frames/{n}` | Add or replace frame `n` (from `floods/frames.py`): `{ "hoursAfter", "at", "simulated", "attribution"?, "confidence"?, "coverage"?, "falseAlarm"?, "observed", "forecast", "remainder", "prediction"? }`. Scores are 0 to 1; layers a Polygon, MultiPolygon or `null`. |
 | `GET /flood-replay/frames/{n}/prediction` | `{ "feature" }`: the whole AI forecast for frame `n`, not cut against the water, or `null`. For the dashboard's real-flood-off comparison; never sent to phones. |
 | `DELETE /flood-replay/frames` | Remove every frame and end the replay. 204 |
+| `GET` / `POST /fire-replay`, `PUT /fire-replay/frames/{n}`, `GET /fire-replay/frames/{n}/prediction`, `DELETE /fire-replay/frames` | The same for the [fire forecast replay](#fire-forecast-replay) (from `fires/frames.py`). `GET /fire-replay` adds `info`. Deleting the frames also removes the info. |
+| `PUT /{flood,fire}-replay/info` | A replay's info: `{ "title", "origin": [lon, lat] \| null, "startedAt", "comparison"?: { "name": number \| null, … }, "reference"?: { "label", "source", "observedAt", "attribution"?, "geometry" } \| null }` |
+| `GET /{flood,fire}-replay/reference` | `{ "feature" }`: the reference outline (e.g. EFFIS) with `reference: true`, or `null`. For the dashboard only; never sent to phones. |
 | `POST /demo/kherson` | With `SAOL_KHERSON_DEMO=1`, publish the exercise stage from `{ "stage": "initial" \| "closure" \| "off" }`. Returns the selected stage. |
 
 Allowed values:
@@ -127,7 +130,7 @@ Errors come back as `{ "error": "message" }` with HTTP 400, 401 (authority key m
   "refuges":   { "type": "FeatureCollection", "features": [ /* created or changed */ ] },
   "incidents": { "type": "FeatureCollection", "features": [ /* created or changed, including resolved */ ] },
   "floods":    { "type": "FeatureCollection", "features": [ /* created or changed */ ] },
-  "deleted":   { "refuges": ["id", …], "incidents": ["id", …], "floods": ["id", …] }
+  "deleted":   { "refuges": ["id", …], "incidents": ["id", …], "floods": ["id", …], "estimates": [...], "fires": [...] }
 }
 ```
 
@@ -151,6 +154,19 @@ While a step is shown, `/updates` sends the replay's two layers **in place of** 
 Both carry `observedAt` (the frame's time), `updatedAt` (when the step changed) and `replayFrame`. The forecast also carries `confidence` (0 to 1), and its `description` states it and, after the reveal, how much of the water it covered. In `floodReplay.frames`, `confidence` is always sent; `coverage` and `falseAlarm` only for frames already revealed, so the dashboard can't show the answer early. Ending the replay deletes both and sends the observed flood areas and estimates again. Every `/updates` response includes `floodReplay` with the step and frame times. `GET /floods` and `GET /estimates` always return the real records. **Incidents follow the water.** While the replay runs, automatic suggestions (incidents created as `proposed`, such as the bridges from `floods/bridges.py`, whether confirmed since or not) appear only once the water shown has reached them, and are listed in `deleted.incidents` until then. A bridge is stored as a point but was judged on its whole length, so the rule is relative: a suggestion is reached at the first frame whose water comes within 150 m of as close as the final flood gets to it. Suggestions more than 2 km from the final flood, and incidents entered by hand, always show. When the replay ends, every incident is sent again. On the Kakhovka data the 19 bridges appear 0, 1, 2, 4, 11, 16 and 19 at a time across the steps.
 
 Don't run the Kherson exercise at the same time: its archive flood outline would show alongside the replay.
+
+### Fire forecast replay
+
+The same steps for the Oleshky Sands fire of 6 to 8 June 2023: for each frame after the fire's detection, the spread forecast first, then the burnt land. [`fires/frames.py`](../fires/README.md) builds and uploads the frames and the replay's info. **One replay runs at a time:** starting either one ends the other.
+
+While a fire step is shown, `/updates` sends two layers in a `fires` group **in place of** the model estimates, which it lists in `deleted.estimates`. The observed flood of the same days stays on the map:
+
+| `id` | Group | Shows |
+| --- | --- | --- |
+| `fire-replay-burnt` | `fires`, `kind: "fire"` | Burnt land at the frame (before the reveal: at the previous frame). `simulated: false` only for the +48 h frame, the Sentinel-2 image of 8 June. |
+| `fire-replay-forecast` | `fires`, `kind: "fire"`, `estimated: true`, `simulated: true` | Before the reveal: the forecast for the frame, without land already shown burnt. After: the forecast beyond the burnt land. Left out when empty. |
+
+Both carry the same properties as the flood replay's layers. When either replay changes, the layers no longer shown are listed in `deleted.fires`, `deleted.floods` and `deleted.estimates`. Every `/updates` response includes `fireReplay`, shaped like `floodReplay` plus `info`: `{ "title", "origin", "startedAt", "comparison", "reference": { "label", "observedAt" } \| null }`. `comparison` (forecast, Sentinel-2 and EFFIS areas in hectares, and their overlaps) is `null` until the last frame is revealed. The reference outline itself comes from `GET /fire-replay/reference`. Older apps ignore the `fires` group.
 
 ### Kherson exercise
 
@@ -211,7 +227,7 @@ src/
   alerts.ts      SMS alerts: contacts, checks, sending
   senders/       vonage.ts: sends SMS through Vonage
   advertise.ts   announces the server to phones with Bonjour
-  flood-replay.ts  the flood forecast replay's layers for /updates
+  flood-replay.ts  the forecast replays' layers for /updates (flood and fire)
   flood-arrival.ts when the replay's water reaches each automatic incident suggestion
   import-floods.ts  loads flood outlines from a GeoJSON file
   http.ts        routes, request handling, event stream

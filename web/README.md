@@ -45,10 +45,21 @@ The button then moves to the next frame's forecast. **End replay** shows the ful
 
 Only the last frame is observed. The earlier frames and every forecast are **simulated** from that survey by [`floods/frames.py`](../floods/README.md#flood-forecast-frames-framespy), and the top bar says so. Changing the step needs the authority key.
 
+### Fire forecast timeline
+
+When fire frames are loaded ([`fires/frames.py`](../fires/README.md)), a **Flood / Fire** switch appears next to the timeline. **Fire** shows the Oleshky Sands fire of 6 June 2023, south of the Dnipro. A flame marks the reported ignition, and starting the replay moves the map to the fire. The frames are +3, +6, +12, +24 and +48 h after the first satellite detection (08:56 UTC). Each frame works like a flood frame:
+
+1. **Forecast.** The spread model's forecast in orange, dashed, over the land burnt by the previous frame in dark red. **Confidence** is the share of the area any of the 12 ensemble runs burns that at least 80% of them agree on.
+2. **Reveal observed.** The burnt land for the frame. **Covered** and **false alarm** are measured against it.
+
+The +48 h burnt land is the Sentinel-2 image of 8 June 08:57 UTC (burn scar mapped by the `fire_s2` model). Earlier frames are simulated. **EFFIS on / off** draws the European Forest Fire Information System's outline of the same fire in cyan, an independent European check. After the last reveal, chips compare the areas: the forecast, the Sentinel-2 burn and EFFIS, and how much of EFFIS the forecast covered. **Real burn on / off** works like **Real flood on / off**.
+
+Only one replay runs at a time. Switching to the other hazard while a replay runs ends it. During the fire replay the observed flood stays on the map, and phones receive the burnt land and forecast, route around them, and warn when the phone is within 2 km.
+
 | Area | Contents |
 | --- | --- |
 | **Map** | The observed flood footprint, AI estimates, incidents (coloured by severity) and refuges. Switch between **Map** and **Satellite**. |
-| **Top bar** | The flood forecast timeline: frame nodes, **Reveal observed** / next forecast, and **End replay**. |
+| **Top bar** | The forecast timeline (**Flood** or **Fire**): frame nodes, **Reveal observed** / next forecast, **End replay**, the observed-layer and EFFIS toggles. |
 | **Left panel** | Server connection, hazards, incidents (most severe first; resolved ones folded away) and refuges. |
 
 Times are in UTC.
@@ -128,7 +139,7 @@ src/
   api/       SAOL server client: records, requests, live updates
   data/      scenario parsing and validation, event model, formatting
   editing/   drafts: refuges being placed and incidents being drawn
-  feed/      AI estimate files and the flood replay steps
+  feed/      AI estimate files and the forecast replay steps (flood and fire)
   incidents/ the incident form
   map/       MapLibre map, layers, markers, basemaps and worker setup
   panels/    top bar, situation panel, drawing bar, alerts, details

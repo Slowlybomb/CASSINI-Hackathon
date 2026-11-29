@@ -6,13 +6,18 @@ import { createAlertService, InvalidAlert, MAX_SMS_LENGTH, maskNumber, type Aler
 import { hasWriteKey, isWrite } from './auth.ts';
 import { collection, estimateFeatures, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
 import { incidentReached } from './flood-arrival.ts';
-import { predictionFeature, REPLAY_FORECAST_ID, REPLAY_WATER_ID, replayFeatures, replaySummary } from './flood-replay.ts';
+import {
+  FIRE_BURNT_ID, FIRE_FORECAST_ID, predictionFeature, referenceFeature, REPLAY_FORECAST_ID, REPLAY_WATER_ID, replayFeatures,
+  replaySummary,
+} from './flood-replay.ts';
 import { loadKhersonDemo } from './kherson-demo.ts';
 import type { Changes, Store } from './store.ts';
-import { ESTIMATE_MODELS, INCIDENT_STATUSES, UNPUBLISHED_STATUSES, type EstimateModel, type IncidentStatus } from './types.ts';
+import {
+  ESTIMATE_MODELS, INCIDENT_STATUSES, UNPUBLISHED_STATUSES, type EstimateModel, type IncidentStatus, type ReplayHazard,
+} from './types.ts';
 import {
   estimateInput, floodAreaInput, floodAreaPatch, incidentInput, incidentPatch, InvalidInput, refugeInput, refugePatch,
-  replayFrameInput, replayStepInput,
+  replayFrameInput, replayInfoInput, replayStepInput,
 } from './validation.ts';
 
 const API = '/api/v1';
@@ -102,24 +107,31 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       return ok({ revision: estimate.revision, feature: estimateFeatures([estimate])[0] ?? null });
     }],
 
-    // Flood forecast replay (see floods/frames.py and src/flood-replay.ts).
-    ['GET', /^\/flood-replay$/, () => ok(replaySummary(store))],
-    ['POST', /^\/flood-replay$/, async (req) => {
-      store.setFloodReplayStep(replayStepInput(await readJson(req), store.replayFrameTimes().length));
-      return ok(replaySummary(store));
+    // Forecast replays, flood and fire (see floods/frames.py, fires/frames.py and src/flood-replay.ts).
+    ['GET', /^\/(flood|fire)-replay$/, (_r, _u, [hazard]) => ok(replaySummary(store, hazard as ReplayHazard))],
+    ['POST', /^\/(flood|fire)-replay$/, async (req, _u, [h]) => {
+      const hazard = h as ReplayHazard;
+      store.setReplayStep(replayStepInput(await readJson(req), store.replayFrameTimes(hazard).length, hazard), hazard);
+      return ok(replaySummary(store, hazard));
     }],
-    ['PUT', /^\/flood-replay\/frames\/(\d{1,2})$/, async (req, _u, [frame]) => {
-      store.putReplayFrame(Number(frame), replayFrameInput(await readJson(req)));
-      return ok(replaySummary(store));
+    ['PUT', /^\/(flood|fire)-replay\/frames\/(\d{1,2})$/, async (req, _u, [hazard, frame]) => {
+      store.putReplayFrame(Number(frame), replayFrameInput(await readJson(req)), hazard as ReplayHazard);
+      return ok(replaySummary(store, hazard as ReplayHazard));
     }],
-    ['GET', /^\/flood-replay\/frames\/(\d{1,2})\/prediction$/, (_r, _u, [frame]) => {
-      if (!store.replayFrame(Number(frame))) throw new HttpError(404, 'No such frame');
-      return ok({ feature: predictionFeature(store, Number(frame)) });
+    ['GET', /^\/(flood|fire)-replay\/frames\/(\d{1,2})\/prediction$/, (_r, _u, [hazard, frame]) => {
+      if (!store.replayFrame(Number(frame), hazard as ReplayHazard)) throw new HttpError(404, 'No such frame');
+      return ok({ feature: predictionFeature(store, Number(frame), hazard as ReplayHazard) });
     }],
-    ['DELETE', /^\/flood-replay\/frames$/, () => {
-      store.clearReplayFrames();
+    ['DELETE', /^\/(flood|fire)-replay\/frames$/, (_r, _u, [hazard]) => {
+      store.clearReplayFrames(hazard as ReplayHazard);
       return noContent();
     }],
+    ['PUT', /^\/(flood|fire)-replay\/info$/, async (req, _u, [hazard]) => {
+      store.putReplayInfo(hazard as ReplayHazard, replayInfoInput(await readJson(req)));
+      return ok(replaySummary(store, hazard as ReplayHazard));
+    }],
+    // The independent reference outline (e.g. EFFIS), for the dashboard's comparison.
+    ['GET', /^\/(flood|fire)-replay\/reference$/, (_r, _u, [hazard]) => ok({ feature: referenceFeature(store, hazard as ReplayHazard) })],
 
     ['POST', /^\/demo\/kherson$/, async (req) => {
       if (!khersonDemoEnabled) return notFound();
@@ -150,7 +162,9 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
         incidents: collection(incidents.shown.map(incidentFeature)),
         floods: collection(shown.floods),
         estimates: collection(shown.estimates),
+        fires: collection(shown.fires),
         floodReplay: replaySummary(store),
+        fireReplay: replaySummary(store, 'fire'),
         ...(khersonDemoEnabled ? { demoStage: replay.stage } : {}),
         ...(scenario ? { scenario: collection(scenario) } : {}),
         deleted: {
@@ -158,6 +172,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
           incidents: incidents.deleted,
           floods: shown.deletedFloods,
           estimates: shown.deletedEstimates,
+          fires: shown.deletedFires,
           ...(demo && scenario ? { scenario: demo.ids.filter((id) => !scenarioIds.has(id)) } : {}),
         },
       });
@@ -211,37 +226,57 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
   }
 
   /**
-   * Flood areas and estimates for /updates. While the flood replay runs, its two
-   * layers replace the observed flood areas and the model estimates; when it ends,
-   * those are sent again.
+   * Flood areas, estimates and fire layers for /updates. While the flood replay
+   * runs, its two layers replace the observed flood areas and the model estimates.
+   * While the fire replay runs, its two layers (in `fires`) replace the model
+   * estimates; the observed flood of the same days stays. When a replay ends, the
+   * real layers are sent again.
    */
   function floodLayers(changes: Changes, since: number) {
-    const replay = store.floodReplay();
-    const replayChanged = replay.revision > since;
+    const running = store.runningReplay();
+    const replayChanged = store.replay('flood').revision > since || store.replay('fire').revision > since;
     const liveFloods = (replayChanged ? store.listFloodAreas() : changes.floodAreas.filter((f) => !f.deletedAt));
     const liveEstimates = (replayChanged ? store.estimatesSince(0) : changes.estimates).filter((e) => e.geometry !== null);
     const deletedFloods = changes.floodAreas.filter((f) => f.deletedAt).map((f) => f.id);
     const deletedEstimates = changes.estimates.filter((e) => e.geometry === null).map((e) => e.id);
+    // Replay layers not on show, deleted whenever a replay changed.
+    const gone = (shown: { id?: string | number }[], ids: string[]) =>
+      replayChanged ? ids.filter((id) => !shown.some((f) => f.id === id)) : [];
 
-    if (!replay.step) {
+    const features = running && replayChanged ? replayFeatures(store, running.step, running.updatedAt, running.hazard) : [];
+    const pick = (id: string) => features.filter((f) => f.id === id);
+
+    if (running?.hazard === 'flood') {
+      // Running: hide the real layers, and send the replay's when it changed.
+      const water = pick(REPLAY_WATER_ID);
+      const forecast = pick(REPLAY_FORECAST_ID);
       return {
-        floods: liveFloods.map(floodAreaFeature),
-        estimates: estimateFeatures(liveEstimates),
-        deletedFloods: replayChanged ? [...deletedFloods, REPLAY_WATER_ID] : deletedFloods,
-        deletedEstimates: replayChanged ? [...deletedEstimates, REPLAY_FORECAST_ID] : deletedEstimates,
+        floods: water,
+        estimates: forecast,
+        fires: [],
+        deletedFloods: [...deletedFloods, ...liveFloods.map((f) => f.id), ...gone(water, [REPLAY_WATER_ID])],
+        deletedEstimates: [...deletedEstimates, ...liveEstimates.map((e) => e.id), ...gone(forecast, [REPLAY_FORECAST_ID])],
+        deletedFires: gone([], [FIRE_BURNT_ID, FIRE_FORECAST_ID]),
       };
     }
-    // Running: hide the real layers, and send the replay's when it changed.
-    const features = replayChanged ? replayFeatures(store, replay.step, replay.updatedAt) : [];
-    const water = features.filter((f) => f.id === REPLAY_WATER_ID);
-    const forecast = features.filter((f) => f.id === REPLAY_FORECAST_ID);
+    if (running?.hazard === 'fire') {
+      const fires = [...pick(FIRE_BURNT_ID), ...pick(FIRE_FORECAST_ID)];
+      return {
+        floods: liveFloods.map(floodAreaFeature),
+        estimates: [],
+        fires,
+        deletedFloods: [...deletedFloods, ...gone([], [REPLAY_WATER_ID])],
+        deletedEstimates: [...deletedEstimates, ...liveEstimates.map((e) => e.id), ...gone([], [REPLAY_FORECAST_ID])],
+        deletedFires: gone(fires, [FIRE_BURNT_ID, FIRE_FORECAST_ID]),
+      };
+    }
     return {
-      floods: water,
-      estimates: forecast,
-      deletedFloods: [...deletedFloods, ...liveFloods.map((f) => f.id), ...(replayChanged && !water.length ? [REPLAY_WATER_ID] : [])],
-      deletedEstimates: [
-        ...deletedEstimates, ...liveEstimates.map((e) => e.id), ...(replayChanged && !forecast.length ? [REPLAY_FORECAST_ID] : []),
-      ],
+      floods: liveFloods.map(floodAreaFeature),
+      estimates: estimateFeatures(liveEstimates),
+      fires: [],
+      deletedFloods: [...deletedFloods, ...gone([], [REPLAY_WATER_ID])],
+      deletedEstimates: [...deletedEstimates, ...gone([], [REPLAY_FORECAST_ID])],
+      deletedFires: gone([], [FIRE_BURNT_ID, FIRE_FORECAST_ID]),
     };
   }
 

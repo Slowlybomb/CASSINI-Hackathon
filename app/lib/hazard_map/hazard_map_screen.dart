@@ -178,8 +178,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
       _hazardKey = [
         if (here != null) '${here.$1},${here.$2}',
         for (final f in _visible)
-          if (f.kind == 'closure' || f.kind == 'incident' || f.kind == 'flood')
-            '${f.id}@${f.updatedAt?.toIso8601String()}',
+          if (_isHazard(f)) '${f.id}@${f.updatedAt?.toIso8601String()}',
       ].join('|');
       // Keep the chosen refuge if it is still open, otherwise the nearest.
       final previous = _selectedRefugeId;
@@ -201,6 +200,11 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     }
     if (mounted) setState(() {});
   }
+
+  /// What routes avoid: closures, incidents, flood areas, and burnt land or
+  /// the fire forecast (a fire can still be spreading there).
+  static bool _isHazard(MapFeature f) =>
+      const ['closure', 'incident', 'flood', 'fire'].contains(f.kind);
 
   bool _inRegion(MapFeature feature) =>
       !feature.estimated ||
@@ -331,7 +335,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     final to = _pointOf(refuge);
     final hazards = [
       for (final f in _visible)
-        if (f.kind == 'closure' || f.kind == 'incident' || f.kind == 'flood') f,
+        if (_isHazard(f)) f,
     ];
     if (mounted) setState(() {});
     RoadRoute? found;
@@ -472,6 +476,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
       'refuge' => 'Refuge ${first.status ?? 'open'}',
       _ when first.estimated => 'Model estimate',
       'flood' => 'Flood area',
+      'fire' => 'Burned area',
       'route' => 'Suggested route',
       _ when first.resolved => '${first.typeLabel ?? 'Incident'} resolved',
       _ => first.typeLabel ?? 'Incident',
@@ -716,6 +721,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     final open = count(_isOpenRefuge);
     final incidents = count((f) => f.kind == 'closure' || f.kind == 'incident');
     final floods = count((f) => f.kind == 'flood' && !f.estimated);
+    final fires = count((f) => f.kind == 'fire' && !f.estimated);
     final estimates = count((f) => f.estimated);
     String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 
@@ -726,6 +732,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
           plural(open, 'open refuge'),
           plural(incidents, 'incident'),
           if (floods > 0) plural(floods, 'flood area'),
+          if (fires > 0) plural(fires, 'burned area'),
           if (estimates > 0) plural(estimates, 'estimate'),
         ].join(' · '),
         null,
@@ -754,6 +761,24 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
           _placesCarousel(sync)
         else if (_visible.isNotEmpty && open == 0)
           Text('No open refuge reported', style: textTheme.titleMedium),
+        if (_safety case _Safety(
+          :final fire?,
+          :final fireMetres?,
+        ) when fireMetres <= _Safety.warnFireWithin)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              foregroundColor: const Color(0xFFF4B4A9),
+              alignment: Alignment.centerLeft,
+            ),
+            onPressed: () => _showDetails([fire]),
+            icon: const Icon(Icons.local_fire_department, size: 16),
+            label: Text(
+              fireMetres == 0
+                  ? 'Location is inside a mapped fire area'
+                  : 'Mapped fire area · ${formatDistance(fireMetres)} away',
+            ),
+          ),
         if (_safety case _Safety(
           :final flood?,
           :final floodMetres?,
@@ -931,10 +956,25 @@ bool _isOpenRefuge(MapFeature feature) =>
 /// What matters most to a person at a known position: how close a mapped flood area is
 /// and which open refuge is nearest, in straight-line distance.
 class _Safety {
-  const _Safety({this.refuge, this.refugeMetres, this.flood, this.floodMetres});
+  const _Safety({
+    this.refuge,
+    this.refugeMetres,
+    this.flood,
+    this.floodMetres,
+    this.fire,
+    this.fireMetres,
+  });
 
   /// Show the flood warning when water is this close, in metres.
   static const warnWithin = 500.0;
+
+  /// Show the fire warning when burnt land or the fire forecast is this close,
+  /// in metres: a wildfire can cover that in an hour or two.
+  static const warnFireWithin = 2000.0;
+
+  /// The nearest burnt land or fire forecast, and how far it is (0 inside).
+  final MapFeature? fire;
+  final double? fireMetres;
 
   final MapFeature? refuge;
   final double? refugeMetres;
@@ -980,11 +1020,25 @@ class _Safety {
         floodMetres = metres;
       }
     }
+    MapFeature? fire;
+    double? fireMetres;
+    for (final f in features.where((f) => f.kind == 'fire')) {
+      final metres = distanceToPolygons(
+        polygonsOf(f.geoJson['geometry'] as Map<String, dynamic>),
+        here,
+      );
+      if (fireMetres == null || metres < fireMetres) {
+        fire = f;
+        fireMetres = metres;
+      }
+    }
     return _Safety(
       refuge: refuge,
       refugeMetres: refugeMetres,
       flood: flood,
       floodMetres: floodMetres,
+      fire: fire,
+      fireMetres: fireMetres,
     );
   }
 }

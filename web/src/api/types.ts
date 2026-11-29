@@ -4,7 +4,11 @@ export type Position = [number, number];  // [longitude, latitude]
 
 export type KhersonStage = 'off' | 'initial' | 'closure';
 
-/** Flood forecast replay (see server/README.md): a frame's AI forecast, then its observed flood. */
+/**
+ * Forecast replays (see server/README.md): a frame's AI forecast, then what was
+ * observed. `flood`: the Kakhovka dam breach. `fire`: the Oleshky Sands fire.
+ */
+export type ReplayHazard = 'flood' | 'fire';
 export type ReplayPhase = 'forecast' | 'observed';
 export interface ReplayStep {
   frame: number;
@@ -12,22 +16,36 @@ export interface ReplayStep {
 }
 export interface ReplayFrame {
   frame: number;
-  /** Hours after the dam breach. */
+  /** Hours after the event started (the dam breach, or the fire's detection). */
   hoursAfter: number;
   at: Date;
   /** False for a frame that is a real observation. */
   simulated: boolean;
   /** The forecast's own confidence, 0 to 1, known before the reveal. Simulated. */
   confidence: number | null;
-  /** After the reveal: the share of the observed water the forecast covered. Null before. */
+  /** After the reveal: the share of the observed area the forecast covered. Null before. */
   coverage: number | null;
-  /** After the reveal: the share of the forecast where no water came. Null before. */
+  /** After the reveal: the share of the forecast where nothing was observed. Null before. */
   falseAlarm: number | null;
+}
+/** About a replay as a whole; the fire replay has one. */
+export interface ReplayInfo {
+  title: string;
+  /** Where it started, e.g. the reported ignition. */
+  origin: Position | null;
+  startedAt: Date;
+  /** Final areas and overlaps, sent once the last frame is revealed; null before. */
+  comparison: Record<string, number | null> | null;
+  /** An independent outline to compare with, e.g. EFFIS; its shape is loaded separately. */
+  reference: { label: string; observedAt: Date } | null;
 }
 export interface FloodReplay {
   step: ReplayStep | null;
   frames: ReplayFrame[];
+  info: ReplayInfo | null;
 }
+/** Either replay: the flood one or the fire one. */
+export type Replay = FloodReplay;
 
 export const REFUGE_STATUSES = ['open', 'full', 'closed'] as const;
 export type RefugeStatus = (typeof REFUGE_STATUSES)[number];

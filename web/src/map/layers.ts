@@ -1,7 +1,8 @@
 // Map layers for areas and lines. Points are HTML markers (see markers.ts).
 //
 // Three sources:
-//   situation  hazards from the feed: the observed flood and AI estimates
+//   situation  hazards from the feed: the observed flood, burnt land, AI estimates
+//              and forecasts, and reference outlines (EFFIS)
 //   incidents  incident lines and areas from the SAOL server
 //   draft      the incident being drawn, with its corner points
 
@@ -24,6 +25,9 @@ export const SEVERITY_COLORS: Record<Severity, string> = {
 
 const COLORS = {
   flood: '#2265A4',
+  burnt: '#B3261E',
+  fireForecast: '#FF9F1C',
+  reference: '#2FD3F5',
   estimate: '#C8A2FF',
   otherHazard: '#D9822B',
   route: '#111111',
@@ -38,6 +42,9 @@ const isPoint: FilterSpecification = ['==', ['geometry-type'], 'Point'];
 const isEstimate: FilterSpecification = ['==', ['get', 'estimated'], true];
 const notEstimate: FilterSpecification = ['!=', ['get', 'estimated'], true];
 const isSelected: FilterSpecification = ['==', ['get', 'selected'], true];
+const isFire: FilterSpecification = ['==', ['get', 'kind'], 'fire'];
+const isReference: FilterSpecification = ['==', ['get', 'reference'], true];
+const notReference: FilterSpecification = ['!=', ['get', 'reference'], true];
 const severityColor = [
   'match', ['get', 'severity'],
   'critical', SEVERITY_COLORS.critical,
@@ -55,15 +62,31 @@ const LAYERS: LayerSpecification[] = [
   { id: 'flood-line', type: 'line', source: 'situation',
     filter: ['all', isPolygon, ['==', ['get', 'kind'], 'flood'], notEstimate],
     paint: { 'line-color': COLORS.flood, 'line-width': 1.5 } },
-  // Feed hazards outside the contract (e.g. fire, smoke).
+  // Burnt land (fire replay): dark red fill with a solid outline.
+  { id: 'burnt-fill', type: 'fill', source: 'situation',
+    filter: ['all', isPolygon, isFire, notEstimate, notReference],
+    paint: { 'fill-color': COLORS.burnt, 'fill-opacity': 0.5 } },
+  { id: 'burnt-line', type: 'line', source: 'situation',
+    filter: ['all', isPolygon, isFire, notEstimate, notReference],
+    paint: { 'line-color': COLORS.burnt, 'line-width': 1.5 } },
+  // Feed hazards outside the contract (e.g. smoke).
   { id: 'other-hazard-fill', type: 'fill', source: 'situation',
-    filter: ['all', isPolygon, ['!=', ['get', 'kind'], 'flood'], notEstimate],
+    filter: ['all', isPolygon, ['!', ['in', ['get', 'kind'], ['literal', ['flood', 'fire']]]], notEstimate],
     paint: { 'fill-color': COLORS.otherHazard, 'fill-opacity': 0.3 } },
   // Model estimates: faint fill and a dashed outline, so they never look observed.
+  // Fire forecasts are orange, flood and other estimates violet.
   { id: 'estimate-fill', type: 'fill', source: 'situation', filter: ['all', isPolygon, isEstimate],
-    paint: { 'fill-color': COLORS.estimate, 'fill-opacity': 0.3 } },
+    paint: { 'fill-color': ['case', isFire, COLORS.fireForecast, COLORS.estimate] as unknown as string, 'fill-opacity': 0.3 } },
   { id: 'estimate-line', type: 'line', source: 'situation', filter: ['all', isPolygon, isEstimate],
-    paint: { 'line-color': COLORS.estimate, 'line-width': 2, 'line-dasharray': [2, 2] } },
+    paint: {
+      'line-color': ['case', isFire, COLORS.fireForecast, COLORS.estimate] as unknown as string,
+      'line-width': 2, 'line-dasharray': [2, 2],
+    } },
+  // An independent reference outline (EFFIS) to compare with: outline only.
+  { id: 'reference-casing', type: 'line', source: 'situation', filter: ['all', isPolygon, isReference],
+    paint: { 'line-color': '#0A0A0A', 'line-width': 4.5, 'line-opacity': 0.6 } },
+  { id: 'reference-line', type: 'line', source: 'situation', filter: ['all', isPolygon, isReference],
+    paint: { 'line-color': COLORS.reference, 'line-width': 2.5 } },
   // Suggested routes from the feed, if any.
   { id: 'route-casing', type: 'line', source: 'situation', filter: ['all', isLine, ['==', ['get', 'kind'], 'route']],
     layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': COLORS.routeCasing, 'line-width': 9 } },
@@ -97,7 +120,9 @@ const LAYERS: LayerSpecification[] = [
 ];
 
 /** Layers that open details when clicked. */
-export const CLICKABLE_LAYERS = ['flood-fill', 'other-hazard-fill', 'estimate-fill', 'incident-area', 'incident-line'];
+export const CLICKABLE_LAYERS = [
+  'flood-fill', 'burnt-fill', 'other-hazard-fill', 'estimate-fill', 'reference-line', 'incident-area', 'incident-line',
+];
 
 /** Adds the sources and layers. Call again after every style change. */
 export function addLayers(map: MapLibreMap, data: LayerData): void {
@@ -123,7 +148,9 @@ export function situationData(features: ScenarioFeature[], selectedId: string | 
         type: 'Feature',
         id: f.id,
         geometry: f.geometry,
-        properties: { id: f.id, kind: f.kind, estimated: f.estimated, selected: f.id === selectedId },
+        properties: {
+          id: f.id, kind: f.kind, estimated: f.estimated, reference: f.properties.reference === true, selected: f.id === selectedId,
+        },
       })),
   };
 }

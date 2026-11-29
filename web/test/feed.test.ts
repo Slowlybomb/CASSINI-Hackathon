@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mergeEvents, situationAt, situationKey } from '../src/data/sources';
 import { estimatesSource } from '../src/feed/estimatesSource';
-import { nextLabel, nextStep, nodeState, percent, withoutRealFlood } from '../src/feed/replay';
+import { hectares, nextLabel, nextStep, nodeState, percent, withoutObserved, withoutRealFlood } from '../src/feed/replay';
 import { parseFeatureCollection } from '../src/data/scenario';
 import { replayFrom } from '../src/api/client';
 
@@ -112,5 +112,32 @@ describe('real flood off', () => {
 
   it('keeps the cut forecast until the whole one has loaded', () => {
     expect(ids(withoutRealFlood(features, null))).toEqual(['flood-replay-forecast', 'other-estimate']);
+  });
+});
+
+describe('fire replay comparison', () => {
+  const area = [[[32.7, 46.5], [32.71, 46.5], [32.71, 46.51], [32.7, 46.5]]];
+  const features = [...parseFeatureCollection(JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      ['fire-replay-burnt', { kind: 'fire' }], ['fire-replay-forecast', { kind: 'fire', estimated: true }],
+      ['fire-replay-reference', { kind: 'fire', reference: true }], ['observed-flood', { kind: 'flood' }],
+    ].map(([id, extra]) => ({
+      type: 'Feature', id,
+      properties: { label: String(id), source: 'test', ...(extra as object) },
+      geometry: { type: 'Polygon', coordinates: area },
+    })),
+  })).values()];
+  const prediction = { ...features[1], id: 'fire-replay-prediction' };
+  const ids = (list: { id: string }[]) => list.map((f) => f.id);
+
+  it('hides the burnt land, keeps EFFIS and the flood, and shows the whole forecast', () => {
+    expect(ids(withoutObserved(features, prediction, 'fire')))
+      .toEqual(['fire-replay-reference', 'observed-flood', 'fire-replay-prediction']);
+  });
+
+  it('formats areas in hectares', () => {
+    expect(hectares(1081.4)).toBe('1,081 ha');
+    expect(hectares(null)).toBe('–');
   });
 });

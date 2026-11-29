@@ -93,7 +93,7 @@ class _HazardMapState extends State<HazardMap>
     // are framed only when nothing else is known.
     final route = widget.activeRoute;
     final places = widget.features
-        .where((f) => f.kind != 'flood' && !f.estimated)
+        .where((f) => f.kind != 'flood' && f.kind != 'fire' && !f.estimated)
         .toList();
     final focus = route != null
         ? [route]
@@ -617,6 +617,13 @@ class _HazardMapState extends State<HazardMap>
   }
 
   static const _labelWidth = 150.0;
+
+  // Fire replay colours, matching the dashboard: burnt land dark red, the
+  // forecast (an estimate) orange.
+  static const _burnt = Color(0xFFE0573F);
+  static const _burntFill = Color(0x80B3261E);
+  static const _fireForecast = Color(0xFFFF9F1C);
+  static const _fireForecastFill = Color(0x40FF9F1C);
   static const _grey = Color(0xFF6B6B6B);
 
   /// Icon, fill, and an optional label for a point feature.
@@ -1006,24 +1013,33 @@ class _HazardMapState extends State<HazardMap>
     ),
   );
 
-  Widget _legend(BuildContext context, {bool estimates = false}) {
+  Widget _legend(
+    BuildContext context, {
+    bool estimates = false,
+    String kind = 'flood',
+  }) {
     final feature = widget.features
-        .where(
-          (f) => estimates ? f.estimated : f.kind == 'flood' && !f.estimated,
-        )
+        .where((f) => estimates ? f.estimated : f.kind == kind && !f.estimated)
         .firstOrNull;
     if (feature == null) return const SizedBox.shrink();
     final observed = feature.observedAt;
     final when = observed == null
         ? ''
         : ' · ${MaterialLocalizations.of(context).formatShortDate(observed)}';
+    final fire = feature.kind == 'fire';
     final label = feature.estimated
-        ? 'Model estimate'
+        ? (fire ? 'Fire forecast' : 'Model estimate')
         : feature.simulated == true
-        ? 'Simulated flood'
+        ? (fire ? 'Simulated burn' : 'Simulated flood')
         : feature.simulated == false
-        ? 'Observed flood'
-        : 'Flood area';
+        ? (fire ? 'Observed burn' : 'Observed flood')
+        : (fire ? 'Burned area' : 'Flood area');
+    final (fill, outline) = switch ((feature.estimated, fire)) {
+      (true, true) => (_fireForecastFill, _fireForecast),
+      (true, false) => (const Color(0x44C8A2FF), const Color(0xFFC8A2FF)),
+      (false, true) => (_burntFill, _burnt),
+      (false, false) => (const Color(0x992265A4), const Color(0xFF4D8FD1)),
+    };
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Material(
@@ -1043,14 +1059,8 @@ class _HazardMapState extends State<HazardMap>
                     width: 14,
                     height: 10,
                     decoration: BoxDecoration(
-                      color: feature.estimated
-                          ? const Color(0x44C8A2FF)
-                          : const Color(0x992265A4),
-                      border: Border.all(
-                        color: feature.estimated
-                            ? const Color(0xFFC8A2FF)
-                            : const Color(0xFF4D8FD1),
-                      ),
+                      color: fill,
+                      border: Border.all(color: outline),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -1178,9 +1188,18 @@ class _HazardMapState extends State<HazardMap>
       ),
       PolygonLayer(
         polygons: features
+            .where((f) => f.kind == 'fire' && !f.estimated)
+            .expand(_floodShapes)
+            .toList(),
+        color: _burntFill,
+        outlineColor: _burnt,
+      ),
+      PolygonLayer(
+        polygons: features
             .where(
               (f) =>
                   f.estimated &&
+                  f.kind != 'fire' &&
                   (f.geometryType == 'Polygon' ||
                       f.geometryType == 'MultiPolygon'),
             )
@@ -1188,6 +1207,14 @@ class _HazardMapState extends State<HazardMap>
             .toList(),
         color: const Color(0x33C8A2FF),
         outlineColor: const Color(0xFFC8A2FF),
+      ),
+      PolygonLayer(
+        polygons: features
+            .where((f) => f.kind == 'fire' && f.estimated)
+            .expand(_floodShapes)
+            .toList(),
+        color: _fireForecastFill,
+        outlineColor: _fireForecast,
       ),
       PolylineLayer(
         polylines: features
@@ -1379,6 +1406,7 @@ class _HazardMapState extends State<HazardMap>
                   spacing: 6,
                   children: [
                     _legend(context),
+                    _legend(context, kind: 'fire'),
                     _legend(context, estimates: true),
                     _howItWorksChip(context),
                   ],

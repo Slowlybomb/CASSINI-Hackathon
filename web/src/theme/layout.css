@@ -182,6 +182,33 @@
   background: transparent;
 }
 
+.real-flood-toggle:not(.is-selected) .swatch-reference {
+  border-style: dashed;
+}
+
+/* Flood / Fire: which forecast replay the timeline shows. */
+.hazard-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hazard-switch .swatch {
+  margin-top: 0;
+}
+
+/* After the fire replay's last reveal: forecast, Sentinel-2 and EFFIS areas side by side. */
+.replay-comparison {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.replay-comparison .chip {
+  white-space: nowrap;
+}
+
 .real-flood-toggle.is-selected {
   background: var(--selected);
 }
@@ -340,6 +367,8 @@
 }
 
 .swatch-flood { background: var(--flood); }
+.swatch-fire { background: var(--burnt); }
+.swatch-reference { background: transparent; border: 2px solid var(--reference); }
 .swatch-closure { background: var(--closure); }
 .swatch-estimate { background: transparent; border: 2px dashed var(--estimate); }
 .swatch-other { background: var(--other-hazard); }
@@ -363,6 +392,7 @@
 .chip-observed { background: var(--chip-observed); }
 .chip-simulated { background: var(--chip-simulated); }
 .chip-estimate { background: var(--chip-estimate); }
+.chip-reference { background: var(--chip-reference); }
 
 /* ---------------------------------------------------------------- Details */
 
@@ -522,6 +552,7 @@
 
 .marker-refuge svg { fill: #111111; }
 .marker-closure svg { fill: var(--closure); }
+.marker-ignition svg { fill: var(--fire-forecast); }
 
 .marker-ring {
   width: 18px;

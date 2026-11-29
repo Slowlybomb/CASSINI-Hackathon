@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ScenarioFeature } from '../data/types';
 import { clearAuthorityKey, getAuthorityKey, setAuthorityKey } from './authorityKey';
 import * as api from './client';
-import type { FloodReplay, Incident, IncidentFields, KhersonStage, Refuge, RefugeFields, ReplayStep } from './types';
+import type { FloodReplay, Incident, IncidentFields, KhersonStage, Refuge, RefugeFields, ReplayHazard, ReplayStep } from './types';
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
 
@@ -14,9 +14,13 @@ export interface ServerData {
   floods: ScenarioFeature[];
   estimates: ScenarioFeature[];
   scenario: ScenarioFeature[];
+  /** The fire replay's burnt land and forecast while it runs. */
+  fires: ScenarioFeature[];
   demoStage: KhersonStage | null;
   /** The flood forecast replay's frames and the step on show. */
   floodReplay: FloodReplay;
+  /** The fire forecast replay's frames, the step on show and its info. */
+  fireReplay: FloodReplay;
   connection: ConnectionState;
   /** The last failed save or load, shown to the user. Cleared on the next success. */
   error: string | null;
@@ -38,13 +42,15 @@ export interface ServerData {
   deleteIncident(id: string): Promise<void>;
   setKhersonStage(stage: KhersonStage): Promise<boolean>;
   setFloodReplayStep(step: ReplayStep | null): Promise<boolean>;
+  setReplayStep(hazard: ReplayHazard, step: ReplayStep | null): Promise<boolean>;
   clearError(): void;
 }
 
 export function useServerData(): ServerData {
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof api.loadSnapshot>>>({
-    refuges: [], incidents: [], floods: [], estimates: [], scenario: [], demoStage: null,
-    floodReplay: { step: null, frames: [] },
+    refuges: [], incidents: [], floods: [], estimates: [], scenario: [], fires: [], demoStage: null,
+    floodReplay: { step: null, frames: [], info: null },
+    fireReplay: { step: null, frames: [], info: null },
   });
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +136,7 @@ export function useServerData(): ServerData {
     deleteIncident: async (id) => { await save(() => api.deleteIncident(id)); },
     setKhersonStage: async (stage) => (await save(() => api.setKhersonStage(stage))) !== null,
     setFloodReplayStep: async (step) => (await save(() => api.setFloodReplayStep(step))) !== null,
+    setReplayStep: async (hazard, step) => (await save(() => api.setReplayStep(hazard, step))) !== null,
     clearError: () => setError(null),
   };
 }

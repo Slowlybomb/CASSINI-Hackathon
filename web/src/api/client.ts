@@ -6,7 +6,8 @@ import { parseFeatureCollection } from '../data/scenario';
 import type { ScenarioFeature } from '../data/types';
 import { getAuthorityKey } from './authorityKey';
 import type {
-  FloodReplay, Incident, IncidentFields, IncidentGeometry, KhersonStage, Position, Refuge, RefugeFields, ReplayStep,
+  FloodReplay, Incident, IncidentFields, IncidentGeometry, KhersonStage, Position, Refuge, RefugeFields, ReplayHazard,
+  ReplayStep,
 } from './types';
 
 /** Base path of the API. The dev server forwards it to server/ (see vite.config.ts). */
@@ -42,7 +43,9 @@ export async function loadSnapshot() {
     estimates?: FeatureCollection;
     scenario?: FeatureCollection;
     demoStage?: KhersonStage;
+    fires?: FeatureCollection;
     floodReplay?: ReplayJson;
+    fireReplay?: ReplayJson;
   }>('GET', '/updates?proposed=1');  // proposals included for the review list
   return {
     refuges: body.refuges.features.map(refugeFrom),
@@ -50,8 +53,10 @@ export async function loadSnapshot() {
     floods: body.floods ? [...parseFeatureCollection(JSON.stringify(body.floods)).values()] : [],
     estimates: body.estimates ? [...parseFeatureCollection(JSON.stringify(body.estimates)).values()] : [],
     scenario: body.scenario ? [...parseFeatureCollection(JSON.stringify(body.scenario)).values()] : [],
+    fires: body.fires ? [...parseFeatureCollection(JSON.stringify(body.fires)).values()] : [],
     demoStage: body.demoStage ?? null,
     floodReplay: replayFrom(body.floodReplay),
+    fireReplay: replayFrom(body.fireReplay),
   };
 }
 
@@ -61,13 +66,23 @@ interface ReplayJson {
     frame: number; hoursAfter: number; at: string; simulated: boolean;
     confidence?: number | null; coverage?: number | null; falseAlarm?: number | null;
   }[];
+  info?: {
+    title: string; origin: Position | null; startedAt: string;
+    comparison: Record<string, number | null> | null;
+    reference: { label: string; observedAt: string } | null;
+  };
 }
 
-/** The flood replay as the server reports it; none when the server predates it. */
+/** A replay as the server reports it; none when the server predates it. */
 export function replayFrom(json: ReplayJson | undefined): FloodReplay {
-  if (!json) return { step: null, frames: [] };
+  if (!json) return { step: null, frames: [], info: null };
   return {
     step: json.step,
+    info: json.info ? {
+      ...json.info,
+      startedAt: new Date(json.info.startedAt),
+      reference: json.info.reference ? { ...json.info.reference, observedAt: new Date(json.info.reference.observedAt) } : null,
+    } : null,
     frames: json.frames.map((frame) => ({
       ...frame,
       at: new Date(frame.at),
@@ -78,16 +93,29 @@ export function replayFrom(json: ReplayJson | undefined): FloodReplay {
   };
 }
 
-/** The whole AI forecast for a frame, for comparing with the real flood. Null when the frame has none. */
-export async function loadPrediction(frame: number): Promise<ScenarioFeature | null> {
-  const { feature } = await request<{ feature: Feature | null }>('GET', `/flood-replay/frames/${frame}/prediction`);
-  if (!feature) return null;
+/** The whole AI forecast for a frame, for comparing with what was observed. Null when the frame has none. */
+export async function loadPrediction(frame: number, hazard: ReplayHazard = 'flood'): Promise<ScenarioFeature | null> {
+  const { feature } = await request<{ feature: Feature | null }>('GET', `/${hazard}-replay/frames/${frame}/prediction`);
+  return feature ? parseFeature(feature) : null;
+}
+
+/** The replay's independent reference outline (e.g. EFFIS burnt area). Null when it has none. */
+export async function loadReference(hazard: ReplayHazard): Promise<ScenarioFeature | null> {
+  const { feature } = await request<{ feature: Feature | null }>('GET', `/${hazard}-replay/reference`);
+  return feature ? parseFeature(feature) : null;
+}
+
+function parseFeature(feature: Feature): ScenarioFeature | null {
   return parseFeatureCollection(JSON.stringify({ type: 'FeatureCollection', features: [feature] })).values().next().value ?? null;
 }
 
-/** Shows a replay step, or ends the replay with null. */
-export async function setFloodReplayStep(step: ReplayStep | null): Promise<FloodReplay> {
-  return replayFrom(await request<ReplayJson>('POST', '/flood-replay', step ?? { step: null }));
+/** Shows a replay step, or ends the replay with null. Starting one replay ends the other. */
+export async function setReplayStep(hazard: ReplayHazard, step: ReplayStep | null): Promise<FloodReplay> {
+  return replayFrom(await request<ReplayJson>('POST', `/${hazard}-replay`, step ?? { step: null }));
+}
+
+export function setFloodReplayStep(step: ReplayStep | null): Promise<FloodReplay> {
+  return setReplayStep('flood', step);
 }
 
 export function setKhersonStage(stage: KhersonStage): Promise<{ stage: KhersonStage }> {

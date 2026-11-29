@@ -111,27 +111,33 @@ export interface Estimate extends EstimateInput {
 }
 
 /**
- * Flood forecast replay: frames after the dam breach, each with the AI forecast
- * shown first and the observed flood revealed after. See floods/frames.py.
+ * Forecast replays: frames after an event starts, each with the AI forecast shown
+ * first and what was observed revealed after. The flood replay follows the
+ * Kakhovka dam breach (floods/frames.py); the fire replay follows the Oleshky
+ * Sands fire of the same days (fires/frames.py). One replay runs at a time.
  */
+export const REPLAY_HAZARDS = ['flood', 'fire'] as const;
+export type ReplayHazard = (typeof REPLAY_HAZARDS)[number];
+
 export const REPLAY_PHASES = ['forecast', 'observed'] as const;
 export type ReplayPhase = (typeof REPLAY_PHASES)[number];
 
-/** The frame on show, and whether its observed flood has been revealed. */
+/** The frame on show, and whether what was observed at it has been revealed. */
 export interface ReplayStep {
   frame: number;
   phase: ReplayPhase;
 }
 
 /**
- * One frame, its three layers already cut against each other by floods/frames.py:
- * - `observed`: the flood observed at this frame
- * - `forecast`: the AI forecast minus the previous frame's observed flood
- * - `remainder`: the AI forecast minus this frame's observed flood
+ * One frame, its layers already cut against each other by floods/frames.py or
+ * fires/frames.py:
+ * - `observed`: the flood water, or the burnt land, observed at this frame
+ * - `forecast`: the AI forecast minus the previous frame's observed area
+ * - `remainder`: the AI forecast minus this frame's observed area
  * - `prediction`: the whole AI forecast, for the dashboard's comparison view
  */
 export interface ReplayFrameInput {
-  /** Hours after the dam breach. */
+  /** Hours after the event started (the dam breach, or the fire's detection). */
   hoursAfter: number;
   /** The frame's time, ISO 8601 UTC. */
   at: string;
@@ -140,9 +146,9 @@ export interface ReplayFrameInput {
   attribution: string | null;
   /** The forecast's own confidence, 0 to 1, known before the reveal. Simulated. */
   confidence: number | null;
-  /** Measured after the reveal: the share of the observed water the forecast covered, 0 to 1. */
+  /** Measured after the reveal: the share of the observed area the forecast covered, 0 to 1. */
   coverage: number | null;
-  /** Measured after the reveal: the share of the forecast area where no water was observed, 0 to 1. */
+  /** Measured after the reveal: the share of the forecast area where nothing was observed, 0 to 1. */
   falseAlarm: number | null;
   observed: FloodGeometry | null;
   forecast: FloodGeometry | null;
@@ -152,4 +158,29 @@ export interface ReplayFrameInput {
 
 export interface ReplayFrame extends ReplayFrameInput {
   frame: number;
+}
+
+/**
+ * About a replay as a whole (PUT /{hazard}-replay/info): where it started, the
+ * final scores, and an outline from an independent source to compare with.
+ */
+export interface ReplayInfo {
+  title: string;
+  /** Where the event started (the ignition, or the breach), [lon, lat]. */
+  origin: Position | null;
+  /** When the event started or was first detected; frames count hours from here. */
+  startedAt: string;
+  /** Final-frame areas and overlaps, e.g. { forecastHa: 1081, observedVsEffisIou: 0.25 }. */
+  comparison: Record<string, number | null>;
+  /** E.g. the EFFIS burnt area. Only the dashboard draws it; phones never receive it. */
+  reference: ReplayReference | null;
+}
+
+export interface ReplayReference {
+  label: string;
+  source: string;
+  /** When the reference was observed or last updated, ISO 8601 UTC. */
+  observedAt: string;
+  attribution: string | null;
+  geometry: FloodGeometry;
 }

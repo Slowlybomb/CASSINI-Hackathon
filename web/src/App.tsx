@@ -1,10 +1,10 @@
 // The SAOL live situation dashboard for authorities.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KhersonStage, Position, ReplayStep } from './api/types';
-import { loadPrediction } from './api/client';
+import type { KhersonStage, Position, ReplayHazard, ReplayStep } from './api/types';
+import { loadPrediction, loadReference } from './api/client';
 import { useServerData } from './api/useServerData';
-import { withoutRealFlood } from './feed/replay';
+import { withoutObserved } from './feed/replay';
 import { loadEstimateFiles, loadScenario } from './data/load';
 import { REGION } from './data/region';
 import { mergeEvents, situationAt, type SituationSource } from './data/sources';
@@ -64,25 +64,61 @@ export function App() {
 function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
   const feedSituation = useMemo(() => situationAt(mergeEvents(sources, ALL_TIME), ALL_TIME), [sources]);
   const server = useServerData();
-  // Real flood off: compare the whole AI forecast with nothing observed drawn over it.
-  // Only this dashboard changes; phones keep their view.
-  const [showRealFlood, setShowRealFlood] = useState(true);
-  const predictionFrame = showRealFlood ? null : server.floodReplay.step?.frame ?? null;
-  const [prediction, setPrediction] = useState<{ frame: number; feature: ScenarioFeature | null } | null>(null);
+  // Which forecast replay the timeline shows. A replay running on the server wins,
+  // so every dashboard follows the one that phones see.
+  const [chosenHazard, setChosenHazard] = useState<ReplayHazard>('flood');
+  const running: ReplayHazard | null = server.fireReplay.step ? 'fire' : server.floodReplay.step ? 'flood' : null;
+  const hazard = running ?? chosenHazard;
+  const replay = hazard === 'fire' ? server.fireReplay : server.floodReplay;
+  const hazards: ReplayHazard[] = server.fireReplay.frames.length > 0 ? ['flood', 'fire'] : ['flood'];
+
+  // Real (observed) layer off: compare the whole AI forecast with nothing observed
+  // drawn over it. Only this dashboard changes; phones keep their view.
+  const [showReal, setShowReal] = useState(true);
+  const predictionKey = showReal || !replay.step ? null : `${hazard}:${replay.step.frame}`;
+  const [prediction, setPrediction] = useState<{ key: string; feature: ScenarioFeature | null } | null>(null);
   useEffect(() => {
-    if (predictionFrame === null || prediction?.frame === predictionFrame) return;
+    if (predictionKey === null || prediction?.key === predictionKey || !replay.step) return;
     let current = true;
-    loadPrediction(predictionFrame).then(
-      (feature) => { if (current) setPrediction({ frame: predictionFrame, feature }); },
+    loadPrediction(replay.step.frame, hazard).then(
+      (feature) => { if (current) setPrediction({ key: predictionKey, feature }); },
       () => {},  // keep the cut forecast if it can't be loaded
     );
     return () => { current = false; };
-  }, [predictionFrame, prediction]);
-  const shownPrediction = prediction && prediction.frame === predictionFrame ? prediction.feature : null;
+  }, [predictionKey, prediction, replay.step, hazard]);
+  const shownPrediction = prediction && prediction.key === predictionKey ? prediction.feature : null;
+
+  // The fire replay's independent outline (EFFIS), drawn while the fire timeline is shown.
+  const [showReference, setShowReference] = useState(true);
+  const referenceLabel = server.fireReplay.info?.reference?.label ?? null;
+  const [reference, setReference] = useState<{ label: string; feature: ScenarioFeature | null } | null>(null);
+  useEffect(() => {
+    if (!referenceLabel || reference?.label === referenceLabel) return;
+    let current = true;
+    loadReference('fire').then((feature) => { if (current) setReference({ label: referenceLabel, feature }); }, () => {});
+    return () => { current = false; };
+  }, [referenceLabel, reference]);
+  const fireInfo = server.fireReplay.info;
+  const fireExtras = useMemo((): ScenarioFeature[] => {
+    if (hazard !== 'fire' || !fireInfo) return [];
+    const extras: ScenarioFeature[] = [];
+    if (fireInfo.origin) {
+      extras.push({
+        id: 'fire-ignition', kind: 'ignition', label: 'Fire start (reported ignition)',
+        source: 'Reported ignition point; first satellite detection (EFFIS)', observedAt: fireInfo.startedAt,
+        simulated: null, estimated: false, distanceM: null, durationS: null,
+        geometry: { type: 'Point', coordinates: fireInfo.origin },
+        properties: { id: 'fire-ignition', kind: 'ignition', label: 'Fire start (reported ignition)', source: 'Reported ignition point' },
+      });
+    }
+    if (showReference && reference?.feature && reference.label === fireInfo.reference?.label) extras.push(reference.feature);
+    return extras;
+  }, [hazard, fireInfo, showReference, reference]);
 
   const situation = useMemo(() => {
     // Flood areas come from the server. While the flood replay runs, the server
-    // sends the replay's water and forecast in their place.
+    // sends the replay's water and forecast in their place; while the fire replay
+    // runs, its burnt land and forecast come in `fires`.
     const floods = server.floods;
     // "Data as of": the latest of the feed and the flood observations.
     const updatedAt = [feedSituation.updatedAt, ...floods.map((flood) => flood.observedAt)]
@@ -93,11 +129,11 @@ function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
       regionalSurvey && feature.kind === 'flood' && feature.source.includes(KAKHOVKA_SURVEY) &&
       feature.observedAt?.getTime() === regionalSurvey.observedAt?.getTime()
     ));
-    const features = new Map([...feedSituation.features, ...exerciseFeatures, ...server.estimates]
+    const features = new Map([...feedSituation.features, ...exerciseFeatures, ...server.estimates, ...server.fires]
       .map((feature) => [feature.id, feature]));
-    const all = [...features.values(), ...floods];
-    return { ...feedSituation, updatedAt, features: showRealFlood ? all : withoutRealFlood(all, shownPrediction) };
-  }, [feedSituation, server.floods, server.scenario, server.estimates, showRealFlood, shownPrediction]);
+    const all = [...features.values(), ...floods, ...fireExtras];
+    return { ...feedSituation, updatedAt, features: showReal ? all : withoutObserved(all, shownPrediction, hazard) };
+  }, [feedSituation, server.floods, server.scenario, server.estimates, server.fires, fireExtras, showReal, shownPrediction, hazard]);
 
   const basemaps = useMemo(() => basemapsFor(scenario.manifest), [scenario]);
   const [basemap, setBasemap] = useState(() => basemaps.find((b) => b.id === 'satellite') ?? basemaps[0] ?? null);
@@ -136,13 +172,25 @@ function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
   const [publishingReplay, setPublishingReplay] = useState(false);
   const [stepping, setStepping] = useState(false);
 
-  const stepFloodReplay = async (step: ReplayStep | null) => {
+  const stepReplay = async (step: ReplayStep | null) => {
     setStepping(true);
     try {
-      if (await server.setFloodReplayStep(step) && selection?.type === 'feature') setSelection(null);
+      if (await server.setReplayStep(hazard, step) && selection?.type === 'feature') setSelection(null);
+      // Starting the fire replay: bring its area into view.
+      if (hazard === 'fire' && step && !replay.step && fireInfo?.origin) {
+        const [lon, lat] = fireInfo.origin;
+        setFocus({ type: 'area', bounds: [lon - 0.07, lat - 0.05, lon + 0.05, lat + 0.04] });
+      }
     } finally {
       setStepping(false);
     }
+  };
+
+  const switchHazard = (next: ReplayHazard) => {
+    setChosenHazard(next);
+    setShowReal(true);
+    // Another replay is running: end it, so the timeline shown is the one phones follow.
+    if (running && running !== next) void server.setReplayStep(running, null);
   };
 
   const focusScenario = () => setFocus({ type: 'area', bounds: REGION.bounds });
@@ -201,7 +249,7 @@ function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
 
   const floodCredits = new Set<string>();
   for (const feature of situation.features) {
-    if (feature.kind !== 'flood' && !feature.estimated) continue;
+    if (feature.kind !== 'flood' && feature.kind !== 'fire' && !feature.estimated) continue;
     if (typeof feature.properties.attribution === 'string') floodCredits.add(feature.properties.attribution);
   }
   const editable = server.connection === 'online' && !server.locked;
@@ -231,12 +279,17 @@ function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
         title={REGION.name}
         updatedAt={situation.updatedAt}
         simulated={sources.some((s) => s.simulated)}
-        replay={server.floodReplay}
+        hazard={hazard}
+        hazards={hazards}
+        onHazard={switchHazard}
+        replay={replay}
         stepping={stepping}
         online={server.connection === 'online'}
-        onStep={(step) => void stepFloodReplay(step)}
-        showRealFlood={showRealFlood}
-        onToggleRealFlood={() => setShowRealFlood((shown) => !shown)}
+        onStep={(step) => void stepReplay(step)}
+        showReal={showReal}
+        onToggleReal={() => setShowReal((shown) => !shown)}
+        showReference={showReference}
+        onToggleReference={() => setShowReference((shown) => !shown)}
         basemaps={basemaps}
         basemapId={basemap?.id ?? null}
         onBasemap={switchBasemap}

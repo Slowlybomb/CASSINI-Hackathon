@@ -63,6 +63,8 @@ class ServerChanges {
     'floods',
     'scenario',
     'estimates',
+    // The fire forecast replay's burnt land and forecast (server/README.md).
+    'fires',
   ];
 
   final int revision;

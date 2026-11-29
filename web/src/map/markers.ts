@@ -11,6 +11,8 @@ const ICONS: Record<string, string> = {
   refuge: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg>',
   // No-entry symbol for a closure
   closure: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6" y="10.5" width="12" height="3" fill="#fff"/></svg>',
+  // Flame for a fire's ignition point
+  ignition: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/></svg>',
   // Warning triangle for other incidents
   warning: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2z"/><rect x="11" y="9" width="2" height="6" fill="#fff"/><rect x="11" y="17" width="2" height="2" fill="#fff"/></svg>',
 };
@@ -34,6 +36,9 @@ export function featureMarker(feature: ScenarioFeature, selected: boolean): HTML
     case 'start':
       element.innerHTML = '<span class="marker-ring"></span>';
       break;
+    case 'ignition':
+      element.innerHTML = `${ICONS.ignition}<span class="marker-chip">Fire start</span>`;
+      break;
     default:
       element.innerHTML = '<span class="marker-dot"></span>';
   }
@@ -42,7 +47,7 @@ export function featureMarker(feature: ScenarioFeature, selected: boolean): HTML
 
 
 function markerKind(feature: ScenarioFeature): string {
-  return ['refuge', 'start', 'closure'].includes(feature.kind) ? feature.kind : 'other';
+  return ['refuge', 'start', 'closure', 'ignition'].includes(feature.kind) ? feature.kind : 'other';
 }
 
 /** Marker element for a refuge from the server, with its status. */

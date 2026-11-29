@@ -12,6 +12,7 @@
 #      Kherson-only copies of the same survey;
 #    - the bridges the flood reached, for review (floods/bridges.py);
 #    - the flood forecast replay frames, rebuilt every start (floods/frames.py);
+#    - the fire forecast replay frames, rebuilt every start (fires/frames.py);
 #    - the AI flood estimate from Sentinel-2 (ml/auto_flood.py), when Copernicus
 #      credentials are in .env (CDSE_CLIENT_ID, CDSE_CLIENT_SECRET).
 #    Each step is skipped when its data is already there, so later starts are quick.
@@ -187,6 +188,18 @@ elif ! "$PYTHON" -c 'import requests, numpy, rasterio, shapely' 2>/dev/null; the
 else
   say "Building the flood forecast replay frames..."
   "$PYTHON" "$ROOT/floods/frames.py" --server "http://localhost:$API_PORT" || say "Building the frames failed; see above."
+fi
+
+# The fire forecast replay frames (fires/frames.py), rebuilt on every start. The
+# first time it downloads the Sentinel-2 images (Copernicus credentials in .env),
+# EFFIS outlines and ERA5 weather into fires/.cache/; later starts reuse them.
+if ! "$PYTHON" -c 'import requests, numpy, rasterio, shapely, scipy, onnxruntime, geopandas, sklearn' 2>/dev/null; then
+  say "Skipping the fire forecast frames: the ML Python packages aren't installed (see above)."
+elif [ ! -d "$ROOT/fires/.cache" ] && { [ -z "$(env_value "$ROOT/.env" CDSE_CLIENT_ID)" ] || [ -z "$(env_value "$ROOT/.env" CDSE_CLIENT_SECRET)" ]; }; then
+  say "Skipping the fire forecast frames: no Copernicus credentials in .env to download the images."
+else
+  say "Building the fire forecast replay frames..."
+  "$PYTHON" "$ROOT/fires/frames.py" --server "http://localhost:$API_PORT" || say "Building the fire frames failed; see above."
 fi
 
 if [ "$(features estimates count)" != 0 ]; then

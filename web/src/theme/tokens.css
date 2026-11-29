@@ -20,13 +20,17 @@
   --closure: #ae3327;
   --route: #111111;
   --estimate: #c8a2ff;      /* model estimates: never the same as observed data */
-  --other-hazard: #d9822b;  /* hazard kinds outside the contract, e.g. fire or smoke */
+  --other-hazard: #d9822b;  /* hazard kinds outside the contract, e.g. smoke */
+  --burnt: #b3261e;         /* burnt land observed in the fire replay */
+  --fire-forecast: #ff9f1c; /* the fire spread forecast (an estimate: dashed) */
+  --reference: #2fd3f5;     /* an independent outline to compare with, e.g. EFFIS */
   --alert: #e5a823;         /* field readings above an alert level */
 
   /* Provenance chips */
   --chip-observed: #2a4f73;
   --chip-simulated: #4a4a4a;
   --chip-estimate: #4b3a66;
+  --chip-reference: #1d5563;
 
   /* Type: system font, a step up from the phone sizes */
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;

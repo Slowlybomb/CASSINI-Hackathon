@@ -39,6 +39,14 @@ python ml/flood_ensemble.py before_6band.tif after_6band.tif myarea   # best flo
 - Outputs keep the input's georeference. The GeoJSON is in WGS84 and is ready for the map, the dashboard, or road closures in routing.
 - Each model is an `.onnx` file plus a `.json` model card that lists its classes, input format, normalisation, and test scores. PyTorch `.pt` versions are kept outside the repository because of their size.
 
+## Accuracy plots
+
+```bash
+python ml/plot_accuracy.py     # -> ml/plots/*.png
+```
+
+Draws the test scores recorded in the model cards: precision, recall and F1 for each detection model (`detection_scores.png`), the same scores against F1 contours (`precision_recall.png`), pixel confusion matrices for `fire_s2` and `water_s2` (`confusion_matrices.png`), and per-event AUC and top-20% capture for the risk maps (`risk_validation.png`). Re-run it after retraining updates a card. The ensemble's scores have no card and are set in the script.
+
 ## Publish an estimate to SAOL
 
 Use Python 3.13 with the dependencies in `ml/requirements.txt`. Download `reflectance` imagery with the [Copernicus downloader](../satellite/README.md) or use six-band GeoTIFFs in the same band order. The models expect approximately 10 m pixels. Choose crop dimensions that match that scale. For flood detection, use an earlier baseline and a during- or after-event image of the same footprint. Keep the `_metadata.json` sidecars with downloader imagery. For other imagery, supply its UTC acquisition times with `--observed-at` and, for floods, `--before-observed-at`.
