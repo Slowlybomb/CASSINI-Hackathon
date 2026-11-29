@@ -114,7 +114,8 @@ export interface Estimate extends EstimateInput {
  * Forecast replays: frames after an event starts, each with the AI forecast shown
  * first and what was observed revealed after. The flood replay follows the
  * Kakhovka dam breach (floods/frames.py); the fire replay follows the Oleshky
- * Sands fire of the same days (fires/frames.py). One replay runs at a time.
+ * Sands fire of the same days (fires/frames.py). Both run on one shared clock
+ * (floods/timeline.py): step n shows frame n of each.
  */
 export const REPLAY_HAZARDS = ['flood', 'fire'] as const;
 export type ReplayHazard = (typeof REPLAY_HAZARDS)[number];
@@ -143,6 +144,8 @@ export interface ReplayFrameInput {
   at: string;
   /** False only for a frame that is a real observation rather than a simulation. */
   simulated: boolean;
+  /** When the observed layer was observed, if not at `at` (e.g. a survey held on a later step). */
+  observedAt?: string | null;
   attribution: string | null;
   /** The forecast's own confidence, 0 to 1, known before the reveal. Simulated. */
   confidence: number | null;
@@ -170,6 +173,8 @@ export interface ReplayInfo {
   origin: Position | null;
   /** When the event started or was first detected; frames count hours from here. */
   startedAt: string;
+  /** Every start of the event, e.g. a second fire start: where, when, and a label. */
+  starts?: { position: Position; at: string; label: string }[];
   /** Final-frame areas and overlaps, e.g. { forecastHa: 1081, observedVsEffisIou: 0.25 }. */
   comparison: Record<string, number | null>;
   /** E.g. the EFFIS burnt area. Only the dashboard draws it; phones never receive it. */

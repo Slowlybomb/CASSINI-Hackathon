@@ -62,15 +62,18 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "ml"))
 
 import fetch  # noqa: E402
+sys.path.insert(0, str(ROOT / "floods"))
+from timeline import STEPS  # noqa: E402
 from spread import SpreadModel, Weather, fuel_moisture, moisture_damping, wind_factor  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # The replay: edit here to change the frames.
 # ---------------------------------------------------------------------------
 
-#: Hours after detection. The last is the Sentinel-2 image of 8 June 08:57 UTC.
-FRAME_HOURS = [3, 6, 12, 24, 48]
-#: Burns this far from the ignition belong to this fire; farther ones are other fires.
+#: Hours after detection for each shared replay step (floods/timeline.py). Steps
+#: before detection have no fire. The last is the Sentinel-2 image of 8 June 08:57 UTC.
+FRAME_HOURS = [round((at - fetch.DETECTED_AT) / timedelta(hours=1), 2) for at in STEPS]
+#: Burns this far from a start belong to this fire; farther ones are other fires.
 SAME_FIRE_M = 1_500
 #: Patches this close to one already taken are the same fire too (wind-blown embers, gaps in the map).
 LINK_CELLS = 10            # 300 m on the 30 m grid
@@ -242,9 +245,14 @@ class Scene:
         self.dem = read_dem(shape30, self.transform)
         self.rate = fuel_rate(before, before_clear, self.dem)
 
-        lon, lat = fetch.IGNITION
-        col, row = ~self.transform * (lon, lat)
-        self.ignition = (int(row), int(col))
+        # Where and when the fire started: the reported ignition, then other starts in
+        # the same fire (fetch.OTHER_STARTS), in hours after the first detection.
+        starts = [(fetch.IGNITION, fetch.DETECTED_AT)] + [(p, at) for p, at, _ in fetch.OTHER_STARTS]
+        self.starts = []
+        for (lon, lat), at in starts:
+            col, row = ~self.transform * (lon, lat)
+            self.starts.append(((int(row), int(col)), (at - fetch.DETECTED_AT) / timedelta(hours=1)))
+        self.ignition = self.starts[0][0]
 
         # The burn scar. fire_s2 maps burnt land in the clear images of 18 and 23 June,
         # but alone it also takes bare sand for burn scars, so a pixel counts only
@@ -273,13 +281,14 @@ class Scene:
         return w * h
 
     def _this_fire(self, cells: np.ndarray, clear_june_8: np.ndarray, darkened: np.ndarray) -> np.ndarray:
-        """This fire's burnt patches: those within SAME_FIRE_M of the ignition, then any
+        """This fire's burnt patches: those within SAME_FIRE_M of a start, then any
         within LINK_M of a patch already taken, leaving out patches that burnt after 8 June."""
         labels, _ = ndimage.label(cells, structure=np.ones((3, 3)))
         rows, cols = np.indices(cells.shape)
         w, h = self.cell_m
-        r0, c0 = self.ignition
-        reach = np.hypot((rows - r0) * h, (cols - c0) * w) <= SAME_FIRE_M
+        reach = np.zeros(cells.shape, bool)
+        for (r0, c0), _ in self.starts:
+            reach |= np.hypot((rows - r0) * h, (cols - c0) * w) <= SAME_FIRE_M
         link = np.hypot(*np.mgrid[-LINK_CELLS:LINK_CELLS + 1, -LINK_CELLS:LINK_CELLS + 1]) <= LINK_CELLS
         kept: set[int] = set()
         checked: set[int] = set()
@@ -315,23 +324,29 @@ def burning_hours(weather: Weather, start: float, hours: float) -> np.ndarray:
 def observed_timing(scene: Scene, weather: Weather, start: float) -> np.ndarray:
     """Hours after detection when the fire reached each observed cell (simulated growth).
 
-    The burn grows outward from the ignition (distance through burnable land, no
-    wind), at the pace the weather allowed: each frame covers the share of the
-    final burn that the weather's cumulative burning potential gives.
+    Each observed cell belongs to the nearest start (distance through burnable
+    land, no wind). Each start's part grows outward from it, from its detection to
+    8 June, at the pace the weather allowed: by a time, it covers the share of its
+    final area that the weather's cumulative burning potential since its start gives.
     """
     flat = Weather(np.full(weather.hours, 25.0), np.full(weather.hours, 30.0),
                    np.zeros(weather.hours), np.zeros(weather.hours))
     rate = np.where(scene.observed_cells, 1.0, np.where(scene.rate > 0, 0.25, 0.0))
-    distance = SpreadModel(rate, scene.dem * 0, scene.cell_m[0], flat).arrival(scene.ignition)
-    reached = distance[scene.observed_cells]
+    model = SpreadModel(rate, scene.dem * 0, scene.cell_m[0], flat)
+    distances = np.stack([model.arrival(cell) for cell, _ in scene.starts])
+    nearest = distances.argmin(axis=0)
     final_hours = FRAME_HOURS[-1]
-    potential = burning_hours(weather, start, final_hours)
-    potential = potential / potential[-1]
-    # Rank of each observed cell by distance -> share of the burn -> hour of the weather's potential.
-    order = np.argsort(np.argsort(reached)) / max(len(reached) - 1, 1)
-    hours = np.interp(order, potential, np.arange(len(potential)))
-    timing = np.full(distance.shape, np.inf)
-    timing[scene.observed_cells] = hours
+    timing = np.full(scene.rate.shape, np.inf)
+    for index, (_, begins) in enumerate(scene.starts):
+        cells = scene.observed_cells & (nearest == index) & np.isfinite(distances[index])
+        if not cells.any():
+            continue
+        potential = burning_hours(weather, start + begins, final_hours - begins)
+        potential = potential / potential[-1]
+        reached = distances[index][cells]
+        # Rank by distance -> share of this part -> hour of the weather's potential.
+        order = np.argsort(np.argsort(reached)) / max(len(reached) - 1, 1)
+        timing[cells] = begins + np.interp(order, potential, np.arange(len(potential)))
     return timing
 
 
@@ -346,8 +361,12 @@ def forecast_ensemble(scene: Scene, weather: Weather, start: float) -> np.ndarra
         offset = 0.0 if member == 0 else float(rng.normal(0, WIND_DIRECTION_SD))
         speed = 1.0 if member == 0 else float(np.exp(rng.normal(0, WIND_SPEED_SD)))
         fuel = 1.0 if member == 0 else float(np.exp(rng.normal(0, FUEL_RATE_SD)))
-        arrival = model.arrival(scene.ignition, wind_from_offset=offset, wind_scale=speed, rate_scale=fuel,
-                                start_hour=start, horizon_hours=horizon) - start
+        # Each start is forecast from its detection on; the fire is where any of them reached.
+        arrival = np.min([
+            model.arrival(cell, wind_from_offset=offset, wind_scale=speed, rate_scale=fuel,
+                          start_hour=start + begins, horizon_hours=horizon)
+            for cell, begins in scene.starts
+        ], axis=0) - start
         runs.append(arrival)
         burnt = np.isfinite(arrival).sum() * scene.cell_area / 1e4
         print(f"  member {member:2d}: wind {offset:+5.1f}°, x{speed:.2f}; fuel x{fuel:.2f} -> {burnt:5.0f} ha in 48 h")
@@ -368,8 +387,8 @@ def build_frames(scene: Scene, weather: Weather, start: float) -> list[dict]:
         hit = forecast.intersection(observed).area
         built.append({
             "frame": index,
-            "hoursAfter": hours,
-            "at": iso(fetch.DETECTED_AT + timedelta(hours=hours)),
+            "hoursAfter": max(hours, 0.0),
+            "at": iso(STEPS[index]),
             "simulated": not last,
             "observed": observed,
             "forecast": clean(forecast.difference(previous_observed)),
@@ -381,15 +400,15 @@ def build_frames(scene: Scene, weather: Weather, start: float) -> list[dict]:
         })
         previous_observed = observed
         f = built[-1]
-        print(f"Frame {index}: +{hours} h, observed {observed.area / 1e4:.0f} ha, forecast {forecast.area / 1e4:.0f} ha, "
+        print(f"Frame {index}: {hours:+.1f} h, observed {observed.area / 1e4:.0f} ha, forecast {forecast.area / 1e4:.0f} ha, "
               f"confidence {f['confidence'] or 0:.0%}, covered {f['coverage'] or 0:.0%}, false alarm {f['falseAlarm'] or 0:.0%}")
     return built
 
 
 def effis_reference(scene: Scene, observed: BaseGeometry) -> dict | None:
-    """EFFIS polygons of this fire: first detected 6 or 7 June, within SAME_FIRE_M of the ignition."""
+    """EFFIS polygons of this fire: first detected 6 or 7 June, within SAME_FIRE_M of a start."""
     collection = json.loads(fetch.EFFIS_PATH.read_text())
-    ignition = to_metres(Point(fetch.IGNITION))
+    ignition = to_metres(ops.unary_union([Point(fetch.IGNITION)] + [Point(p) for p, _, _ in fetch.OTHER_STARTS]))
     matched = []
     for feature in collection["features"]:
         p = feature["properties"]
@@ -479,6 +498,10 @@ def info_body(reference: dict | None, stats: dict) -> dict:
         "title": "Oleshky Sands fire",
         "origin": [lon, lat],
         "startedAt": iso(fetch.DETECTED_AT),
+        "starts": [{"position": [lon, lat], "at": iso(fetch.DETECTED_AT), "label": "Reported ignition"}] + [
+            {"position": list(p), "at": iso(at), "label": f"Second start ({label}, approximate)"}
+            for p, at, label in fetch.OTHER_STARTS
+        ],
         "comparison": stats,
         "reference": None if reference is None else {
             "label": f"EFFIS burnt area ({reference['ids']})",

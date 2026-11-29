@@ -68,6 +68,7 @@ interface ReplayJson {
   }[];
   info?: {
     title: string; origin: Position | null; startedAt: string;
+    starts?: { position: Position; at: string; label: string }[];
     comparison: Record<string, number | null> | null;
     reference: { label: string; observedAt: string } | null;
   };
@@ -81,6 +82,7 @@ export function replayFrom(json: ReplayJson | undefined): FloodReplay {
     info: json.info ? {
       ...json.info,
       startedAt: new Date(json.info.startedAt),
+      starts: (json.info.starts ?? []).map((start) => ({ ...start, at: new Date(start.at) })),
       reference: json.info.reference ? { ...json.info.reference, observedAt: new Date(json.info.reference.observedAt) } : null,
     } : null,
     frames: json.frames.map((frame) => ({

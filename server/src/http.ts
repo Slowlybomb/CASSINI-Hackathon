@@ -7,7 +7,7 @@ import { hasWriteKey, isWrite } from './auth.ts';
 import { collection, estimateFeatures, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
 import { incidentReached } from './flood-arrival.ts';
 import {
-  FIRE_BURNT_ID, FIRE_FORECAST_ID, predictionFeature, referenceFeature, REPLAY_FORECAST_ID, REPLAY_WATER_ID, replayFeatures,
+  finalBurntFeature, FIRE_BURNT_ID, FIRE_FORECAST_ID, FIRE_OBSERVED_ID, predictionFeature, referenceFeature, REPLAY_FORECAST_ID, REPLAY_WATER_ID, replayFeatures,
   replaySummary,
 } from './flood-replay.ts';
 import { loadKhersonDemo } from './kherson-demo.ts';
@@ -111,7 +111,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
     ['GET', /^\/(flood|fire)-replay$/, (_r, _u, [hazard]) => ok(replaySummary(store, hazard as ReplayHazard))],
     ['POST', /^\/(flood|fire)-replay$/, async (req, _u, [h]) => {
       const hazard = h as ReplayHazard;
-      store.setReplayStep(replayStepInput(await readJson(req), store.replayFrameTimes(hazard).length, hazard), hazard);
+      store.setReplayStep(replayStepInput(await readJson(req), store.replayStepCount(), hazard), hazard);
       return ok(replaySummary(store, hazard));
     }],
     ['PUT', /^\/(flood|fire)-replay\/frames\/(\d{1,2})$/, async (req, _u, [hazard, frame]) => {
@@ -226,57 +226,57 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
   }
 
   /**
-   * Flood areas, estimates and fire layers for /updates. While the flood replay
-   * runs, its two layers replace the observed flood areas and the model estimates.
-   * While the fire replay runs, its two layers (in `fires`) replace the model
-   * estimates; the observed flood of the same days stays. When a replay ends, the
-   * real layers are sent again.
+   * Flood areas, estimates and fire layers for /updates. While the replay runs
+   * (one step for both hazards), the flood replay's layers replace the observed
+   * flood areas, the fire replay's layers (in `fires`) appear, and the model
+   * estimates are hidden. Otherwise the real layers show, with the fire's full
+   * burnt area. When anything about the replay changes, layers no longer shown
+   * are listed in `deleted`.
    */
   function floodLayers(changes: Changes, since: number) {
-    const running = store.runningReplay();
-    const replayChanged = store.replay('flood').revision > since || store.replay('fire').revision > since;
+    const flood = store.replay('flood');
+    const fire = store.replay('fire');
+    const replayChanged = flood.revision > since || fire.revision > since;
+    const fireFramesChanged = store.replayFramesRevision('fire') > since;
+    const step = flood.step ?? fire.step;
     const liveFloods = (replayChanged ? store.listFloodAreas() : changes.floodAreas.filter((f) => !f.deletedAt));
     const liveEstimates = (replayChanged ? store.estimatesSince(0) : changes.estimates).filter((e) => e.geometry !== null);
     const deletedFloods = changes.floodAreas.filter((f) => f.deletedAt).map((f) => f.id);
     const deletedEstimates = changes.estimates.filter((e) => e.geometry === null).map((e) => e.id);
-    // Replay layers not on show, deleted whenever a replay changed.
+    const refresh = replayChanged || fireFramesChanged;
+    // Layers not on show, deleted whenever the replay or its frames changed.
     const gone = (shown: { id?: string | number }[], ids: string[]) =>
-      replayChanged ? ids.filter((id) => !shown.some((f) => f.id === id)) : [];
+      refresh ? ids.filter((id) => !shown.some((f) => f.id === id)) : [];
+    const fireIds = [FIRE_BURNT_ID, FIRE_FORECAST_ID, FIRE_OBSERVED_ID];
 
-    const features = running && replayChanged ? replayFeatures(store, running.step, running.updatedAt, running.hazard) : [];
-    const pick = (id: string) => features.filter((f) => f.id === id);
-
-    if (running?.hazard === 'flood') {
-      // Running: hide the real layers, and send the replay's when it changed.
-      const water = pick(REPLAY_WATER_ID);
-      const forecast = pick(REPLAY_FORECAST_ID);
+    if (step) {
+      const updatedAt = flood.updatedAt ?? fire.updatedAt;
+      const hasFloodFrames = store.replayFrameTimes('flood').length > 0;
+      const floodFeatures = refresh && hasFloodFrames ? replayFeatures(store, step, updatedAt, 'flood') : [];
+      const water = floodFeatures.filter((f) => f.id === REPLAY_WATER_ID);
+      const forecast = floodFeatures.filter((f) => f.id === REPLAY_FORECAST_ID);
+      const fires = refresh ? replayFeatures(store, step, updatedAt, 'fire') : [];
       return {
-        floods: water,
+        // Without flood frames, the observed flood stays.
+        floods: hasFloodFrames ? water : liveFloods.map(floodAreaFeature),
         estimates: forecast,
-        fires: [],
-        deletedFloods: [...deletedFloods, ...liveFloods.map((f) => f.id), ...gone(water, [REPLAY_WATER_ID])],
-        deletedEstimates: [...deletedEstimates, ...liveEstimates.map((e) => e.id), ...gone(forecast, [REPLAY_FORECAST_ID])],
-        deletedFires: gone([], [FIRE_BURNT_ID, FIRE_FORECAST_ID]),
-      };
-    }
-    if (running?.hazard === 'fire') {
-      const fires = [...pick(FIRE_BURNT_ID), ...pick(FIRE_FORECAST_ID)];
-      return {
-        floods: liveFloods.map(floodAreaFeature),
-        estimates: [],
         fires,
-        deletedFloods: [...deletedFloods, ...gone([], [REPLAY_WATER_ID])],
-        deletedEstimates: [...deletedEstimates, ...liveEstimates.map((e) => e.id), ...gone([], [REPLAY_FORECAST_ID])],
-        deletedFires: gone(fires, [FIRE_BURNT_ID, FIRE_FORECAST_ID]),
+        deletedFloods: [
+          ...deletedFloods, ...(hasFloodFrames ? liveFloods.map((f) => f.id) : []), ...gone(water, [REPLAY_WATER_ID]),
+        ],
+        deletedEstimates: [...deletedEstimates, ...liveEstimates.map((e) => e.id), ...gone(forecast, [REPLAY_FORECAST_ID])],
+        deletedFires: gone(fires, fireIds),
       };
     }
+    const burnt = refresh ? finalBurntFeature(store, fire.updatedAt) : null;
+    const fires = burnt ? [burnt] : [];
     return {
       floods: liveFloods.map(floodAreaFeature),
       estimates: estimateFeatures(liveEstimates),
-      fires: [],
+      fires,
       deletedFloods: [...deletedFloods, ...gone([], [REPLAY_WATER_ID])],
       deletedEstimates: [...deletedEstimates, ...gone([], [REPLAY_FORECAST_ID])],
-      deletedFires: gone([], [FIRE_BURNT_ID, FIRE_FORECAST_ID]),
+      deletedFires: gone(fires, fireIds),
     };
   }
 

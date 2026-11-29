@@ -122,6 +122,7 @@ export function replayFrameInput(body: unknown): ReplayFrameInput {
     hoursAfter: b.hoursAfter,
     at: timestamp(b.at, 'at'),
     simulated: b.simulated,
+    ...(b.observedAt === undefined || b.observedAt === null ? {} : { observedAt: timestamp(b.observedAt, 'observedAt') }),
     attribution: b.attribution === undefined || b.attribution === null ? null : text(b.attribution, 'attribution', 300),
     confidence: share(b.confidence, 'confidence'),
     coverage: share(b.coverage, 'coverage'),
@@ -170,10 +171,23 @@ export function replayInfoInput(body: unknown): ReplayInfo {
       geometry: floodGeometry(r.geometry),
     };
   }
+  let starts: ReplayInfo['starts'];
+  if (b.starts !== undefined && b.starts !== null) {
+    if (!Array.isArray(b.starts) || b.starts.length > 10) throw new InvalidInput('starts must be a list of up to 10');
+    starts = b.starts.map((value, i) => {
+      const start = object(value);
+      return {
+        position: position(start.position, `starts[${i}].position`),
+        at: timestamp(start.at, `starts[${i}].at`),
+        label: text(start.label, `starts[${i}].label`, 160),
+      };
+    });
+  }
   return {
     title: text(b.title, 'title', 160),
     origin: b.origin === undefined || b.origin === null ? null : position(b.origin, 'origin'),
     startedAt: timestamp(b.startedAt, 'startedAt'),
+    ...(starts ? { starts } : {}),
     comparison,
     reference,
   };

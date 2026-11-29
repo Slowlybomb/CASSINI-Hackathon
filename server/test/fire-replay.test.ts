@@ -129,39 +129,59 @@ describe('fire forecast replay', () => {
     assert.equal(updates.fireReplay.info.comparison.observedVsEffisIou, 0.25);
   });
 
-  it('runs one replay at a time', async () => {
+  it('steps both replays together', async () => {
     await call('PUT', '/flood-replay/frames/0', frame(3, { observed: 33.1, forecast: 33.2 }));
+    await call('PUT', '/flood-replay/frames/1', frame(48, { observed: 33.3, forecast: 33.4 }, false));
     const since = (await call('GET', '/updates')).body.revision;
     await call('POST', '/flood-replay', { frame: 0, phase: 'forecast' });
     const updates = (await call('GET', `/updates?since=${since}`)).body;
-    assert.equal(updates.fireReplay.step, null);
     assert.deepEqual(updates.floodReplay.step, { frame: 0, phase: 'forecast' });
-    assert.ok(updates.deleted.fires.includes('fire-replay-burnt'));
-    assert.ok(updates.deleted.fires.includes('fire-replay-forecast'));
+    assert.deepEqual(updates.fireReplay.step, { frame: 0, phase: 'forecast' });
     assert.deepEqual(ids(updates.estimates), ['flood-replay-forecast']);
+    assert.deepEqual(ids(updates.fires), ['fire-replay-forecast']);
+    assert.ok(updates.deleted.floods.includes(observedFlood), 'the replay water replaces the observed flood');
 
-    // And back: the fire replay ends the flood replay and the observed flood returns.
-    const again = (await call('GET', '/updates')).body.revision;
-    await call('POST', '/fire-replay', { frame: 0, phase: 'forecast' });
-    const back = (await call('GET', `/updates?since=${again}`)).body;
-    assert.equal(back.floodReplay.step, null);
-    assert.deepEqual(ids(back.floods), [observedFlood]);
-    assert.ok(back.deleted.floods.includes('flood-replay-water'));
-    assert.ok(back.deleted.estimates.includes('flood-replay-forecast'));
+    // Revealing through the fire endpoint moves the flood too.
+    await call('POST', '/fire-replay', { frame: 1, phase: 'observed' });
+    const both = (await call('GET', '/updates')).body;
+    assert.deepEqual(both.floodReplay.step, { frame: 1, phase: 'observed' });
+    assert.deepEqual(ids(both.floods), ['flood-replay-water']);
+    assert.ok(ids(both.fires).includes('fire-replay-burnt'));
   });
 
-  it('ends: deletes its layers', async () => {
+  it('ends: keeps the full burnt area and the observed flood', async () => {
     const since = (await call('GET', '/updates')).body.revision;
     await call('POST', '/fire-replay', { step: null });
     const updates = (await call('GET', `/updates?since=${since}`)).body;
-    assert.deepEqual(updates.fires.features, []);
+    assert.deepEqual(ids(updates.fires), ['fire-observed']);
+    const [burnt] = updates.fires.features;
+    assert.deepEqual(burnt.geometry, square(32.5));
+    assert.equal(burnt.properties.kind, 'fire');
+    assert.equal(burnt.properties.simulated, false);
     assert.ok(updates.deleted.fires.includes('fire-replay-forecast'));
     assert.ok(updates.deleted.fires.includes('fire-replay-burnt'));
+    assert.deepEqual(ids(updates.floods), [observedFlood]);
+    assert.equal(updates.floodReplay.step, null);
+  });
+
+  it('stores a held frame\'s own observation time and the starts', async () => {
+    await call('PUT', '/fire-replay/frames/1', { ...frame(48, { observed: 32.5 }, false), observedAt: '2023-06-07T13:01:00Z' });
+    await call('PUT', '/fire-replay/info', {
+      ...info, starts: [{ position: [32.838, 46.543], at: '2023-06-07T08:01:00Z', label: 'Second start' }],
+    });
+    const { body } = await call('GET', '/fire-replay');
+    assert.equal(body.info.starts[0].label, 'Second start');
+    await call('POST', '/fire-replay', { frame: 1, phase: 'observed' });
+    const burnt = (await call('GET', '/updates')).body.fires.features.find((f: { id: string }) => f.id === 'fire-replay-burnt');
+    assert.equal(burnt.properties.observedAt, '2023-06-07T13:01:00Z');
+    await call('POST', '/fire-replay', { step: null });
   });
 
   it('clearing the frames removes the info too', async () => {
     assert.equal((await call('DELETE', '/fire-replay/frames')).status, 204);
     assert.deepEqual((await call('GET', '/fire-replay')).body, { step: null, frames: [] });
     assert.equal((await call('GET', '/fire-replay/reference')).body.feature, null);
+    const updates = (await call('GET', '/updates')).body;
+    assert.deepEqual(updates.fires.features, []);
   });
 });

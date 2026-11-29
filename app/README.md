@@ -1,6 +1,6 @@
 # SAOL mobile app
 
-SAOL is a Flutter iPhone app that shows refuges, incidents, and flood areas published by emergency services on a map of Kherson, and keeps them available when mobile data and the internet are down. Authorities enter the data in the [dashboard](../web/README.md); the phone downloads it from the [SAOL server](../server/README.md).
+SAOL is a Flutter iPhone app that shows refuges, incidents, flood areas and fire areas published by emergency services on a map of Kherson, and keeps them available when mobile data and the internet are down. Authorities enter the data in the [dashboard](../web/README.md); the phone downloads it from the [SAOL server](../server/README.md).
 
 ## What you see on the map
 
@@ -11,7 +11,11 @@ SAOL is a Flutter iPhone app that shows refuges, incidents, and flood areas publ
 | **House markers** | Refuges from the server. A grey house with **Full** or **Closed** is not taking people. |
 | **Red markers, lines and areas** | Active incidents from the server: closures, flooded roads, people trapped and more. Resolved incidents are hidden. |
 | **Blue areas** | Flood areas from the server, such as outlines traced from satellite radar, with their source and credit. |
-| **Purple areas** | Flooded-land and burned-area estimates from the server. Tap for the imagery date and model source. The phone keeps these estimates available offline. |
+| **Purple areas** | Flood estimates and forecasts from the server (AI): flooded land detected on satellite images, or where the flood replay's forecast expects water. Tap for the imagery date and model source. The phone keeps these estimates available offline. |
+| **Dark red areas** | Burnt land: the Oleshky Sands fire of 6 to 8 June 2023, mapped from Sentinel-2. During the replay, steps before 8 June are **simulated**; the details say so. After the replay, the full burnt area by 8 June stays on the map. |
+| **Orange areas** | Fire forecast (AI): where the spread model expects the fire next, during the replay. |
+| **Legend chips** | One per layer on the map, in plain words: **Flood water · observed / simulated**, **Flood forecast (AI)**, **Burnt land · observed / simulated**, **Fire forecast (AI)**, with the date. Tap a chip for its details. |
+| **Fire warning** | When the phone is within 2 km of burnt land or the fire forecast: **Mapped fire area · 1.2 km away**, or **Location is inside a mapped fire area**. |
 | **New update banner** | Appears when the server reports a change; the changed markers pulse. |
 | **Show route** | Frames the suggested route to the displayed refuge when the server provides one. |
 
@@ -28,6 +32,10 @@ If the network blocks Bonjour, developers can provide a server address at build 
 1. Open the app on Wi-Fi. It automatically saves the road and satellite maps for the Kherson area. Wait for **Offline maps ready** in the top panel.
 2. Let the app sync with the server once to save the latest refuges, incidents, and flood areas.
 3. Turn on airplane mode. The header shows **Offline**, and the last refuges, incidents, and maps stay on screen, including after a force-close and relaunch. When the connection returns, the app catches up with every change it missed.
+
+## Follow the flood and fire replay
+
+When an authority steps through the [flood and fire timeline](../web/README.md#flood-and-fire-timeline) on the dashboard, the phone follows each step. It shows the forecast flood and fire, then what was observed. Suggested routes avoid flood water, burnt land and the fire forecast, and the fire warning appears within 2 km. When the replay ends, the observed flood and the full burnt area remain. The map area reaches south and east to the Oleshky Sands forest (W 32.45, S 46.49, E 32.82, N 46.73), so maps saved before this change download again.
 
 ## Present the Kherson exercise
 

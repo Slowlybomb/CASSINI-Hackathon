@@ -1019,7 +1019,12 @@ class _HazardMapState extends State<HazardMap>
     String kind = 'flood',
   }) {
     final feature = widget.features
-        .where((f) => estimates ? f.estimated : f.kind == kind && !f.estimated)
+        .where(
+          (f) =>
+              f.estimated == estimates &&
+              (kind == 'fire' ? f.kind == 'fire' : f.kind != 'fire') &&
+              (estimates || f.kind == kind),
+        )
         .firstOrNull;
     if (feature == null) return const SizedBox.shrink();
     final observed = feature.observedAt;
@@ -1028,12 +1033,12 @@ class _HazardMapState extends State<HazardMap>
         : ' · ${MaterialLocalizations.of(context).formatShortDate(observed)}';
     final fire = feature.kind == 'fire';
     final label = feature.estimated
-        ? (fire ? 'Fire forecast' : 'Model estimate')
+        ? (fire ? 'Fire forecast (AI)' : 'Flood forecast (AI)')
         : feature.simulated == true
-        ? (fire ? 'Simulated burn' : 'Simulated flood')
+        ? (fire ? 'Burnt land · simulated' : 'Flood water · simulated')
         : feature.simulated == false
-        ? (fire ? 'Observed burn' : 'Observed flood')
-        : (fire ? 'Burned area' : 'Flood area');
+        ? (fire ? 'Burnt land · observed' : 'Flood water · observed')
+        : (fire ? 'Burnt land' : 'Flood water');
     final (fill, outline) = switch ((feature.estimated, fire)) {
       (true, true) => (_fireForecastFill, _fireForecast),
       (true, false) => (const Color(0x44C8A2FF), const Color(0xFFC8A2FF)),
@@ -1406,8 +1411,9 @@ class _HazardMapState extends State<HazardMap>
                   spacing: 6,
                   children: [
                     _legend(context),
-                    _legend(context, kind: 'fire'),
                     _legend(context, estimates: true),
+                    _legend(context, kind: 'fire'),
+                    _legend(context, kind: 'fire', estimates: true),
                     _howItWorksChip(context),
                   ],
                 ),

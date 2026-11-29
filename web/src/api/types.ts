@@ -34,6 +34,8 @@ export interface ReplayInfo {
   /** Where it started, e.g. the reported ignition. */
   origin: Position | null;
   startedAt: Date;
+  /** Every start of the event (e.g. a second fire start): where, when, and a label. */
+  starts: { position: Position; at: Date; label: string }[];
   /** Final areas and overlaps, sent once the last frame is revealed; null before. */
   comparison: Record<string, number | null> | null;
   /** An independent outline to compare with, e.g. EFFIS; its shape is loaded separately. */

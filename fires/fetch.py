@@ -44,6 +44,9 @@ IGNITION = (32.792, 46.5359)
 #: The first satellite detection near the ignition: EFFIS burnt area 219342, first
 #: hotspot 2023-06-06 08:56 UTC. The replay counts hours from here.
 DETECTED_AT = datetime(2023, 6, 6, 8, 56, tzinfo=timezone.utc)
+#: Other starts in the same fire: EFFIS burnt area 216553, 2 km east, first detected
+#: 2023-06-07 08:01 UTC. Its point is the middle of the EFFIS outline (approximate).
+OTHER_STARTS = [((32.838, 46.543), datetime(2023, 6, 7, 8, 1, tzinfo=timezone.utc), "EFFIS 216553")]
 #: The area modelled: west, south, east, north (about 18 km by 18 km).
 BBOX = (32.68, 46.46, 32.92, 46.62)
 #: Pixels for 10 m across BBOX.

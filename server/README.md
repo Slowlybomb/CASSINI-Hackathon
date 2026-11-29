@@ -157,16 +157,16 @@ Don't run the Kherson exercise at the same time: its archive flood outline would
 
 ### Fire forecast replay
 
-The same steps for the Oleshky Sands fire of 6 to 8 June 2023: for each frame after the fire's detection, the spread forecast first, then the burnt land. [`fires/frames.py`](../fires/README.md) builds and uploads the frames and the replay's info. **One replay runs at a time:** starting either one ends the other.
+The same steps for the Oleshky Sands fire of 6 to 8 June 2023: for each frame after the fire's detection, the spread forecast first, then the burnt land. [`fires/frames.py`](../fires/README.md) builds and uploads the frames and the replay's info. **Both replays share one step** on one clock ([`floods/timeline.py`](../floods/timeline.py)): step `n` shows frame `n` of each, and `POST /flood-replay` and `POST /fire-replay` both set it. Frames carry an optional `observedAt` when their observed layer is older than the frame (the flood survey held to the last step).
 
-While a fire step is shown, `/updates` sends two layers in a `fires` group **in place of** the model estimates, which it lists in `deleted.estimates`. The observed flood of the same days stays on the map:
+While a step is shown, `/updates` sends the fire's two layers in a `fires` group, next to the flood replay's layers. Model estimates are hidden and listed in `deleted.estimates`. Without flood frames, the observed flood stays. Outside the replay, `fires` holds `fire-observed`: the full burnt area of the last frame, so ending the replay keeps it.
 
 | `id` | Group | Shows |
 | --- | --- | --- |
 | `fire-replay-burnt` | `fires`, `kind: "fire"` | Burnt land at the frame (before the reveal: at the previous frame). `simulated: false` only for the +48 h frame, the Sentinel-2 image of 8 June. |
 | `fire-replay-forecast` | `fires`, `kind: "fire"`, `estimated: true`, `simulated: true` | Before the reveal: the forecast for the frame, without land already shown burnt. After: the forecast beyond the burnt land. Left out when empty. |
 
-Both carry the same properties as the flood replay's layers. When either replay changes, the layers no longer shown are listed in `deleted.fires`, `deleted.floods` and `deleted.estimates`. Every `/updates` response includes `fireReplay`, shaped like `floodReplay` plus `info`: `{ "title", "origin", "startedAt", "comparison", "reference": { "label", "observedAt" } \| null }`. `comparison` (forecast, Sentinel-2 and EFFIS areas in hectares, and their overlaps) is `null` until the last frame is revealed. The reference outline itself comes from `GET /fire-replay/reference`. Older apps ignore the `fires` group.
+Both carry the same properties as the flood replay's layers. When either replay changes, the layers no longer shown are listed in `deleted.fires`, `deleted.floods` and `deleted.estimates`. Every `/updates` response includes `fireReplay`, shaped like `floodReplay` plus `info`: `{ "title", "origin", "startedAt", "starts": [{ "position", "at", "label" }], "comparison", "reference": { "label", "observedAt" } \| null }`. `comparison` (forecast, Sentinel-2 and EFFIS areas in hectares, and their overlaps) is `null` until the last frame is revealed. The reference outline itself comes from `GET /fire-replay/reference`. Older apps ignore the `fires` group.
 
 ### Kherson exercise
 

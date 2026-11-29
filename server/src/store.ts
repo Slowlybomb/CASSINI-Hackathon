@@ -183,7 +183,7 @@ export class Store {
 
   // -------------------------------------------------------------------------
   // Forecast replays (flood and fire). Each method takes the hazard and defaults
-  // to the flood replay. One replay runs at a time: starting one ends the other.
+  // to the flood replay. Both share one step: step n shows frame n of each.
   // -------------------------------------------------------------------------
 
   replay(hazard: ReplayHazard): ReplayState {
@@ -202,27 +202,18 @@ export class Store {
     return this.replay('flood');
   }
 
-  /** The replay that is running, if any. */
-  runningReplay(): (ReplayState & { hazard: ReplayHazard; step: ReplayStep }) | null {
-    for (const hazard of REPLAY_HAZARDS) {
-      const state = this.replay(hazard);
-      if (state.step) return { ...state, hazard, step: state.step };
-    }
-    return null;
+  /** Shows a step of both replays, or ends them with null. Phones receive the change. */
+  setReplayStep(step: ReplayStep | null, hazard: ReplayHazard = 'flood'): void {
+    const same = (other: ReplayStep | null) => other?.frame === step?.frame && other?.phase === step?.phase;
+    if (REPLAY_HAZARDS.every((h) => same(this.replay(h).step)) && same(this.replay(hazard).step)) return;
+    this.write((revision) => {
+      for (const h of REPLAY_HAZARDS) this.markReplay(revision, step, h);
+    });
   }
 
-  /** Shows a step, or ends the replay with null. Starting one replay ends the other. Phones receive the change. */
-  setReplayStep(step: ReplayStep | null, hazard: ReplayHazard = 'flood'): void {
-    const current = this.replay(hazard).step;
-    if (current?.frame === step?.frame && current?.phase === step?.phase) return;
-    this.write((revision) => {
-      if (step) {
-        for (const other of REPLAY_HAZARDS) {
-          if (other !== hazard && this.replay(other).step) this.markReplay(revision, null, other);
-        }
-      }
-      this.markReplay(revision, step, hazard);
-    });
+  /** The number of steps: the most frames either replay has. */
+  replayStepCount(): number {
+    return Math.max(...REPLAY_HAZARDS.map((h) => this.replayFrameTimes(h).length));
   }
 
   setFloodReplayStep(step: ReplayStep | null): void {

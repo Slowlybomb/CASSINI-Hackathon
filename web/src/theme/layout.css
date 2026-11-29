@@ -35,10 +35,11 @@
   top: var(--margin);
   left: var(--margin);
   right: var(--margin);
-  min-height: var(--top-bar-height);
+  min-height: 56px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   padding: 8px 12px;
   background: var(--surface);
   border-radius: var(--radius);
@@ -99,8 +100,8 @@
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  width: 48px;
-  padding: 6px 4px 2px;
+  width: 54px;
+  padding: 6px 2px 2px;
   background: none;
   border: 0;
   border-radius: 6px;
@@ -143,9 +144,19 @@
 }
 
 .replay-hours {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   font-size: var(--size-secondary);
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
   white-space: nowrap;
+}
+
+/* Date above the time, so neighbouring labels never overlap. */
+.replay-day {
+  font-size: 11px;
+  opacity: 0.8;
 }
 
 .replay-empty {
@@ -195,18 +206,6 @@
 
 .hazard-switch .swatch {
   margin-top: 0;
-}
-
-/* After the fire replay's last reveal: forecast, Sentinel-2 and EFFIS areas side by side. */
-.replay-comparison {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-}
-
-.replay-comparison .chip {
-  white-space: nowrap;
 }
 
 .real-flood-toggle.is-selected {
@@ -666,8 +665,6 @@
 }
 
 @media (max-width: 760px) {
-  .dashboard { --top-bar-height: 108px; }
-
   .top-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -1107,4 +1104,205 @@ always paired with a text chip. */
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/* ---------------------------------------------------------------- Shorter left panel */
+
+/* As tall as its content, not the whole screen; tabs keep each view short. */
+.panel-left {
+  bottom: auto;
+  max-height: calc(100% - var(--margin) * 2 - var(--top-bar-height) - 8px - 40px);
+}
+
+.panel-tabs {
+  display: flex;
+  margin: 8px 14px 6px;
+}
+
+.panel-tabs button {
+  flex: 1;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.tab-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--selected);
+  font-size: 11px;
+}
+
+.action-row {
+  display: flex;
+  gap: 8px;
+  margin: 6px 14px 4px;
+}
+
+/* A line of text or a link directly in the panel, aligned with the sections. */
+.panel-row {
+  margin: 4px 14px 8px;
+}
+
+.panel-row .text-button {
+  margin: 0;
+}
+
+/* The notice at the foot of the panel. */
+.panel > .notice {
+  margin: 10px 14px 8px;
+}
+
+.review-heading-row .review-actions {
+  flex-direction: row;
+}
+
+.review-heading-row .text-button {
+  margin: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.review-list > .muted {
+  margin: 2px 0 6px;
+}
+
+.review-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ---------------------------------------------------------------- Timeline scores */
+
+.score-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.score-name {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 34px;
+}
+
+
+.swatch-fire-forecast { background: transparent; border: 2px dashed var(--fire-forecast); }
+
+/* ---------------------------------------------------------------- Map legend */
+
+.map-legend {
+  position: absolute;
+  top: calc(var(--margin) * 2 + var(--top-bar-height) + 8px);
+  right: var(--margin);
+  width: 240px;
+  padding: 8px 6px 6px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  z-index: 2;
+}
+
+.map-legend-title {
+  margin: 0 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.map-legend ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.legend-row:hover { background: var(--selected); }
+.legend-row.is-hidden { opacity: 0.45; }
+
+.legend-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.legend-eye {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.legend-swatch {
+  flex: none;
+  width: 22px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.legend-flood { background: color-mix(in srgb, var(--flood) 55%, transparent); border: 2px solid var(--flood); }
+.legend-floodForecast { background: color-mix(in srgb, var(--estimate) 30%, transparent); border: 2px dashed var(--estimate); }
+.legend-burnt { background: color-mix(in srgb, var(--burnt) 60%, transparent); border: 2px solid var(--burnt); }
+.legend-fireForecast { background: color-mix(in srgb, var(--fire-forecast) 30%, transparent); border: 2px dashed var(--fire-forecast); }
+.legend-effis { background: transparent; border: 2px solid var(--reference); }
+.legend-starts {
+  width: 14px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--fire-forecast);
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+}
+
+.map-legend-note {
+  margin: 6px 8px 2px;
+}
+
+.map-legend-comparison {
+  margin: 6px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--divider);
+}
+
+.map-legend-comparison dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  margin: 0 8px;
+  font-size: var(--size-secondary);
+}
+
+.map-legend-comparison dt { color: var(--text-muted); }
+.map-legend-comparison dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+.map-legend {
+  max-height: calc(100% - var(--margin) * 3 - var(--top-bar-height) - 8px - 56px);
+  overflow-y: auto;
+}
+
+@media (max-width: 760px) {
+  .map-legend {
+    top: auto;
+    bottom: calc(var(--margin) + 56px);
+    width: 200px;
+  }
+  .legend-text .small { display: none; }
 }

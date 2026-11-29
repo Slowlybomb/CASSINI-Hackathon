@@ -1,6 +1,7 @@
-// Left panel: hazards from the feed, then incidents and refuges from the SAOL server.
+// Left panel in three tabs: Overview (connection, alerts, hazards), Incidents and
+// Refuges from the SAOL server. Each tab is short, so the panel rarely scrolls.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   capitalise,
   INCIDENT_TYPE_LABELS,
@@ -13,6 +14,7 @@ import type { ConnectionState } from '../api/useServerData';
 import { formatRelative, formatUtc, kindLabel } from '../data/format';
 import { isHazard, provenanceOf } from '../data/scenario';
 import type { Situation } from '../data/sources';
+import type { ScenarioFeature } from '../data/types';
 import { SHAPE_LABELS, type Shape } from '../editing/draft';
 import type { Selection } from '../map/SituationMap';
 import { ProvenanceChip } from './ProvenanceChip';
@@ -34,7 +36,6 @@ interface Props {
   onAddRefuge(): void;
   onAddIncident(shape: Shape): void;
   onUnlock(): void;
-  onSendAlert(): void;
   onRingPhones(): void;
   onConfirmProposal(id: string): void;
   onDismissProposal(id: string): void;
@@ -42,14 +43,27 @@ interface Props {
 
 const SHAPES: Shape[] = ['Point', 'LineString', 'Polygon'];
 
+type Tab = 'overview' | 'incidents' | 'refuges';
+
+/** Map-only features that aren't hazards to list: fire starts and comparison outlines. */
+const listed = (feature: ScenarioFeature) =>
+  feature.kind !== 'ignition' && feature.properties.reference !== true;
+
 export function SituationPanel(props: Props) {
   const { situation, refuges, incidents, connection, selection, estimatesConfigured, drawing, onSelect } = props;
   const [choosingShape, setChoosingShape] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
+  const [showProposals, setShowProposals] = useState(false);
+  const [tab, setTab] = useState<Tab>('overview');
+  // Selecting an incident or refuge on the map opens its tab.
+  useEffect(() => {
+    if (selection?.type === 'incident') setTab('incidents');
+    if (selection?.type === 'refuge') setTab('refuges');
+  }, [selection]);
   const isSelected = (type: Selection['type'], id: string) => selection?.type === type && selection.id === id;
   const canEdit = connection === 'online' && !props.locked && !drawing;
 
-  const hazards = situation.features.filter(isHazard);
+  const hazards = situation.features.filter((f) => isHazard(f) && listed(f));
   const active = incidents
     .filter((i) => i.status === 'active')
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.reportedAt.localeCompare(a.reportedAt));
@@ -82,14 +96,23 @@ export function SituationPanel(props: Props) {
         <span className="connection-dot" aria-hidden="true" />
         {connection === 'online' ? 'Connected to SAOL server' : connection === 'connecting' ? 'Connecting to SAOL server…' : 'SAOL server unreachable · refuges and incidents can’t be changed'}
       </p>
-      <p className="lock-row">
-        <span className="muted small">SMS to the team</span>
-        <button className="button-quiet button-small-inline" disabled={connection !== 'online'} onClick={props.onSendAlert}>Send alert</button>
-      </p>
-      <p className="lock-row">
-        <span className="muted small">Simulated call to app phones</span>
-        <button className="button-quiet button-small-inline" disabled={connection !== 'online'} onClick={props.onRingPhones}>Ring phones</button>
-      </p>
+      <div className="segmented panel-tabs" role="tablist" aria-label="Situation">
+        {([
+          ['overview', 'Overview', null],
+          ['incidents', 'Incidents', active.length + proposals.length],
+          ['refuges', 'Refuges', refuges.length],
+        ] as [Tab, string, number | null][]).map(([id, label, count]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'is-selected' : ''} onClick={() => setTab(id)}>
+            {label}{count ? <span className="tab-count">{count}</span> : null}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'overview' && <>
+      <div className="action-row">
+        <button className="button-quiet button-small-inline" disabled={connection !== 'online'} onClick={props.onRingPhones}
+          title="Simulated call to app phones">Ring phones</button>
+      </div>
       {connection === 'online' && props.locked && (
         <p className="lock-row">
           <span className="muted small">Editing locked</span>
@@ -131,7 +154,8 @@ export function SituationPanel(props: Props) {
                   className={`list-row${isSelected('feature', feature.id) ? ' is-selected' : ''}`}
                   onClick={() => onSelect({ type: 'feature', id: feature.id })}
                 >
-                  <span className={`swatch swatch-${feature.estimated ? 'estimate' : feature.kind === 'flood' ? 'flood' : 'other'}`} aria-hidden="true" />
+                  <span className={`swatch swatch-${feature.estimated ? (feature.kind === 'fire' ? 'fire-forecast' : 'estimate')
+                    : feature.kind === 'flood' ? 'flood' : feature.kind === 'fire' ? 'fire' : 'other'}`} aria-hidden="true" />
                   <span className="list-row-text">
                     <span className="list-row-title">{feature.label}</span>
                     <span className="muted small">
@@ -150,7 +174,16 @@ export function SituationPanel(props: Props) {
         )}
         {!estimatesConfigured && <p className="muted small empty">No model estimates yet.</p>}
       </section>
+      {proposals.length > 0 && (
+        <p className="panel-row">
+          <button className="text-button small" onClick={() => { setTab('incidents'); setShowProposals(true); }}>
+            {proposals.length} suggested incident{proposals.length === 1 ? '' : 's'} to review
+          </button>
+        </p>
+      )}
+      </>}
 
+      {tab === 'incidents' && (
       <section>
         <div className="section-header">
           <h2>Incidents</h2>
@@ -170,10 +203,20 @@ export function SituationPanel(props: Props) {
         )}
         {proposals.length > 0 && (
           <div className="review-list" aria-label="Incidents to review">
-            <p className="small review-heading">
-              To review ({proposals.length}) <span className="muted">· suggested automatically, not shown on phones</span>
-            </p>
-            <ul className="list">
+            <div className="review-heading-row">
+              <button className="text-button small review-heading" aria-expanded={showProposals}
+                onClick={() => setShowProposals((shown) => !shown)}>
+                {showProposals ? '▾' : '▸'} To review ({proposals.length})
+              </button>
+              <span className="review-actions">
+                <button className="button-quiet button-small-inline" disabled={!canEdit}
+                  onClick={() => proposals.forEach((i) => props.onConfirmProposal(i.id))}>Confirm all</button>
+                <button className="button-quiet button-small-inline" disabled={!canEdit}
+                  onClick={() => proposals.forEach((i) => props.onDismissProposal(i.id))}>Dismiss all</button>
+              </span>
+            </div>
+            <p className="muted small">Suggested automatically, not shown on phones until confirmed.</p>
+            {showProposals && <ul className="list">
               {proposals.map((incident) => (
                 <li key={incident.id} className="review-row">
                   <button
@@ -194,7 +237,7 @@ export function SituationPanel(props: Props) {
                   </span>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
         )}
         {active.length === 0
@@ -209,7 +252,9 @@ export function SituationPanel(props: Props) {
           </>
         )}
       </section>
+      )}
 
+      {tab === 'refuges' && (
       <section>
         <div className="section-header">
           <h2>Refuges</h2>
@@ -236,8 +281,9 @@ export function SituationPanel(props: Props) {
             ))}
           </ul>
         )}
-        <p className="notice">Refuges and incidents are shared with the SAOL phone app. Follow official emergency instructions.</p>
       </section>
+      )}
+      <p className="notice">Refuges and incidents are shared with the SAOL phone app. Follow official emergency instructions.</p>
     </aside>
   );
 }

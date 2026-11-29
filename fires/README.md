@@ -50,20 +50,21 @@ The wind coefficient was raised once, from 0.06 to 0.12, after the first run on 
 ## What was observed (`frames.py`)
 
 - **Burn scar:** Ady's `fire_s2` model (U-Net, Sentinel-2 false colour) on the clear images of 18 and 23 June. On its own it also takes about 7,900 ha of bare sand for burn scars, so a pixel counts only where NBR also dropped by at least 0.05 between before and after. Grass on sand has a low NBR to start with, so its burn shows only a small drop.
-- **This fire only:** burnt patches within 1.5 km of the ignition, then any patch within 300 m of one already included. A patch that the 8 June image sees clearly with no burn yet is dropped as a later fire, such as the large scar to the south. EFFIS fire 216553, 2 km east, started separately on 7 June and isn't included.
-- **Frames:** +3, +6, +12, +24 and +48 h after detection. The +48 h frame is the 8 June 08:57 UTC image, and its burnt land is observed (`simulated: false`). Earlier frames are **simulated**: the burn grows outward from the ignition, at the pace the weather's hourly burning potential allowed.
+- **This fire only:** the fire had two starts. The first is the reported ignition, detected 6 June 08:56 UTC. The second is 2 km east, EFFIS 216553, first detected 7 June 08:01 UTC; its point is the middle of the EFFIS outline (`OTHER_STARTS` in `fetch.py`). A burnt patch counts if it lies within 1.5 km of a start, or within 300 m of a patch already included. A patch that the 8 June image sees clearly with no burn yet is dropped as a later fire, such as the large scar to the south.
+- **Frames:** one per shared replay step (`floods/timeline.py`), so the flood and the fire play together. The steps are 6 Jun 06:00 (before detection, no fire), 12:00 and 18:00, 7 Jun 00:00 and 13:01, and 8 Jun 08:57. The last is the Sentinel-2 image, and its burnt land is observed (`simulated: false`); it is the full extent shown when the replay ends. Earlier frames are **simulated**: each start's burn grows outward from its detection, at the pace the weather's hourly burning potential allowed.
+- **Forecast with two starts:** the second start is forecast from its detection on. The fire is wherever either start's run reached.
 
 ## Results
 
-At +48 h:
+At 8 June 08:57 UTC (48 h after the first detection):
 
 | | Area | Compared |
 | --- | --- | --- |
-| AI forecast (ensemble ≥ 50%) | 1,081 ha | covers 70% of the burnt land (false alarm 63%); covers 73% of the EFFIS outline |
-| Burnt land, Sentinel-2 + `fire_s2` | 566 ha | IoU 0.25 with EFFIS |
-| EFFIS 219342 + 216540 | 249 ha (EFFIS reports 251 ha) | |
+| AI forecast (ensemble ≥ 50%) | 1,592 ha | covers 58% of the burnt land (false alarm 59%); covers 66% of the EFFIS outlines |
+| Burnt land, Sentinel-2 + `fire_s2` | 1,106 ha | IoU 0.38 with EFFIS |
+| EFFIS 216540 + 216553 + 219342 | 560 ha (EFFIS reports 564 ha) | |
 
-The forecast takes the right direction, south-west and west, but burns about twice the real area. Most of its false alarm lies around the ignition and west of the scar. The reported ignition is in forest that didn't burn, so it may be approximate. The Sentinel-2 burn is larger than EFFIS: EFFIS outlines come mostly from coarser sensors, and they leave out burnt ground between the lobes that Sentinel-2 shows.
+The forecast takes the right direction, south-west and west, but burns about 1.4 times the real area. Most of its false alarm lies around the ignition and west of the scar. The reported ignition is in forest that didn't burn, so it may be approximate. The Sentinel-2 burn is larger than EFFIS: EFFIS outlines come mostly from coarser sensors, and they leave out burnt ground between the lobes that Sentinel-2 shows.
 
 ## Limits
 

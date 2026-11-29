@@ -8,7 +8,8 @@ frames, each a time after the dam breach:
   reached by then. The water travels from the breached dam on a 150 m grid,
   fast through the river channel and the flooded land, slowly over dry land,
   and each frame covers a set share of the final area. A simulation, except
-  the last frame, which is the survey.
+  the frames from the survey on (7 June 13:01 UTC), which show the survey.
+  Frame times are the shared replay steps in floods/timeline.py.
 - **AI forecast** for a frame: what the model would have predicted for that
   frame before it was observed. It is deliberately imperfect: the travel
   distances are distorted by a smooth field, so it runs ahead in some reaches
@@ -58,6 +59,7 @@ from shapely.geometry.base import BaseGeometry
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch import NAME as OBSERVED_NAME, OBSERVED_AT, authority_key  # noqa: E402
+from timeline import STEPS  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # The replay: edit here to change the frames.
@@ -75,14 +77,17 @@ class Frame:
 
 _FINAL_HOURS = (datetime.fromisoformat(OBSERVED_AT.replace("Z", "+00:00")) - BREACH_AT) / timedelta(hours=1)
 
-FRAMES = [
-    Frame(3, 0.05),
-    Frame(6, 0.14),
-    Frame(12, 0.35),
-    Frame(18, 0.58),
-    Frame(24, 0.80),
-    Frame(_FINAL_HOURS, 1.0),  # the ICEYE survey itself
-]
+# Share of the final flood area under water by a time after the breach; the frames
+# take the shared replay times (floods/timeline.py) and read their share from here.
+_SPREAD = [(0, 0.0), (3, 0.05), (6, 0.14), (12, 0.35), (18, 0.58), (24, 0.80), (_FINAL_HOURS, 1.0)]
+
+
+def _flooded_by(hours: float) -> float:
+    return float(np.interp(hours, [h for h, _ in _SPREAD], [f for _, f in _SPREAD]))
+
+
+FRAMES = [Frame(round((at - BREACH_AT) / timedelta(hours=1), 2), _flooded_by((at - BREACH_AT) / timedelta(hours=1)))
+          for at in STEPS]
 
 # Where the water starts: the breached Kakhovka dam (lon, lat).
 DAM = (33.370, 46.778)
@@ -167,7 +172,8 @@ def build_frames(final_degrees: BaseGeometry) -> list[dict]:
     built = []
     previous_observed: BaseGeometry = Polygon()
     for index, frame in enumerate(FRAMES):
-        last = index == len(FRAMES) - 1
+        # From the survey on, the observed water is the survey itself (held after it).
+        last = frame.flooded >= 1.0
         reach = float(np.quantile(flooded, frame.flooded))
         observed = final if last else final.intersection(grid.polygons(travel <= reach, grow=CELL_M))
         # The forecast for this frame, made before it was observed.
@@ -183,6 +189,7 @@ def build_frames(final_degrees: BaseGeometry) -> list[dict]:
             "hoursAfter": round(frame.hours, 2),
             "at": iso(BREACH_AT + timedelta(hours=frame.hours)),
             "simulated": not last,
+            "observedAt": OBSERVED_AT if last else None,
             "observed": observed,
             "forecast": clean(forecast.difference(previous_observed)),
             "remainder": clean(forecast.difference(observed)),
@@ -300,6 +307,7 @@ def body_for(frame: dict, attribution: str | None) -> dict:
         "hoursAfter": frame["hoursAfter"],
         "at": frame["at"],
         "simulated": frame["simulated"],
+        "observedAt": frame["observedAt"],
         "attribution": attribution,
         "confidence": frame["confidence"],
         "coverage": frame["coverage"],

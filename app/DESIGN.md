@@ -28,7 +28,10 @@ Use a monochrome palette: a near-black overlay surface `#0E0E0E` at about 92% op
 | Closure | Rust `#AE3327` circle with a closure symbol and a label chip with its type, such as **Bridge closed**. |
 | Other incident | Rust warning symbol at a point; a dashed rust line with a white casing for a road; a translucent rust area with an outline for a polygon. |
 | Route (when provided) | Solid black `#111111` with a white outline, drawn along its length when it changes. |
-| Flood area | Translucent blue `#2265A4` fill and a visible outline, with a **Flood area** legend chip and its credit in the credit line. |
+| Flood area | Translucent blue `#2265A4` fill and a visible outline, with a **Flood water · observed** (or **· simulated**) legend chip and its credit in the credit line. |
+| Flood estimate or forecast | Faint lavender `#C8A2FF` fill and outline, with a **Flood forecast (AI)** legend chip. Never the same color as observed data. |
+| Burnt land | Translucent dark red `#B3261E` fill with an `#E0573F` outline, with a **Burnt land · observed** (or **· simulated**) legend chip. |
+| Fire forecast | Faint orange `#FF9F1C` fill and outline, with a **Fire forecast (AI)** legend chip. |
 
 Give point markers a white outline so they read on satellite imagery. Markers that just changed pulse.
 

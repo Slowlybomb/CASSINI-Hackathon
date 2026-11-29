@@ -27,6 +27,8 @@ export const REPLAY_PREDICTION_ID = 'flood-replay-prediction';
 export const FIRE_BURNT_ID = 'fire-replay-burnt';
 export const FIRE_FORECAST_ID = 'fire-replay-forecast';
 export const FIRE_PREDICTION_ID = 'fire-replay-prediction';
+/** The fire's full burnt area (the last frame's), sent while no replay runs. */
+export const FIRE_OBSERVED_ID = 'fire-observed';
 
 /** What differs between the replays: ids, wording and sources. */
 interface HazardText {
@@ -102,6 +104,7 @@ export function replaySummary(store: Store, hazard: ReplayHazard = 'flood') {
         title: info.title,
         origin: info.origin,
         startedAt: info.startedAt,
+        starts: info.starts ?? [],
         // Final scores give the answer away: only once the last frame is revealed.
         comparison: lastRevealed(store, hazard) ? info.comparison : null,
         reference: info.reference ? { label: info.reference.label, observedAt: info.reference.observedAt } : null,
@@ -130,7 +133,7 @@ export function replayFeatures(store: Store, step: ReplayStep, updatedAt: string
       kind: hazard,
       label: text.observedLabel(hours(seen.hoursAfter)),
       source: seen.simulated ? `${text.source}. Simulated spread.` : text.source,
-      observedAt: seen.at,
+      observedAt: seen.observedAt ?? seen.at,
       simulated: seen.simulated,
       ...(seen.attribution ? { attribution: seen.attribution } : {}),
       description: seen.simulated ? text.simulatedObserved : text.realObserved,
@@ -185,6 +188,26 @@ export function predictionFeature(store: Store, frame: number, hazard: ReplayHaz
     description: 'The whole forecast for this time, shown with the observed layer turned off for comparison.',
     replayFrame: current.frame,
   }, null);
+}
+
+/**
+ * The fire's full burnt area outside the replay: the last fire frame's observed
+ * layer, so the map keeps the whole burn once the replay ends. Null without frames.
+ */
+export function finalBurntFeature(store: Store, updatedAt: string | null): Feature | null {
+  const frames = store.replayFrameTimes('fire');
+  const last = frames.length ? store.replayFrame(frames[frames.length - 1].frame, 'fire') : null;
+  if (!last?.observed) return null;
+  const when = last.observedAt ?? last.at;
+  return feature(FIRE_OBSERVED_ID, last.observed, {
+    kind: 'fire',
+    label: `Burnt land by ${when.slice(8, 10).replace(/^0/, '')} June ${when.slice(0, 4)}`,
+    source: HAZARDS.fire.source,
+    observedAt: when,
+    simulated: last.simulated,
+    ...(last.attribution ? { attribution: last.attribution } : {}),
+    description: HAZARDS.fire.realObserved,
+  }, updatedAt);
 }
 
 /** The replay's reference outline from another source (e.g. EFFIS), for the dashboard only. */

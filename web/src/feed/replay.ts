@@ -29,7 +29,8 @@ export function nextLabel(replay: FloodReplay, next: ReplayStep | null): string 
   if (!next) return 'End of replay';
   if (!replay.step) return 'Start replay';
   if (next.phase === 'observed') return 'Reveal observed';
-  return `Forecast ${hoursLabel(frameAt(replay, next.frame))}`;
+  const frame = frameAt(replay, next.frame);
+  return `Forecast ${frame ? stepTime(frame.at) : ''}`;
 }
 
 /** "+12 h", or "+37.2 h". */
@@ -89,4 +90,44 @@ export function hectares(value: number | null | undefined): string {
 /** "85%" */
 export function percent(share: number): string {
   return `${Math.round(share * 100)}%`;
+}
+
+/** The layers the map legend lists, each shown or hidden on this dashboard. */
+export const LEGEND_LAYERS = ['flood', 'floodForecast', 'burnt', 'fireForecast', 'effis', 'starts'] as const;
+export type LegendLayer = (typeof LEGEND_LAYERS)[number];
+
+/** Which legend layer a map feature belongs to; null for features the legend doesn't list. */
+export function legendLayerOf(feature: ScenarioFeature): LegendLayer | null {
+  if (feature.kind === 'ignition') return 'starts';
+  if (feature.properties.reference === true) return 'effis';
+  if (feature.kind === 'fire') return feature.estimated ? 'fireForecast' : 'burnt';
+  if (feature.kind === 'flood' && !feature.estimated) return 'flood';
+  if (feature.estimated) return 'floodForecast';
+  return null;
+}
+
+/**
+ * What the map draws with some legend layers hidden. Hiding the observed flood or
+ * burnt land shows the whole forecast for the step in place of the part beyond
+ * it (`predictions`), to compare the two.
+ */
+export function visibleFeatures(
+  features: ScenarioFeature[], hidden: ReadonlySet<LegendLayer>,
+  predictions: { flood: ScenarioFeature | null; fire: ScenarioFeature | null },
+): ScenarioFeature[] {
+  let shown = features;
+  if (hidden.has('flood')) shown = withoutObserved(shown, predictions.flood, 'flood');
+  if (hidden.has('burnt')) shown = withoutObserved(shown, predictions.fire, 'fire');
+  return shown.filter((f) => {
+    const layer = legendLayerOf(f);
+    return layer === null || !hidden.has(layer);
+  });
+}
+
+/** "6 Jun 12:00" (UTC) */
+export function stepTime(at: Date): string {
+  const day = at.getUTCDate();
+  const month = at.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' });
+  const time = at.toISOString().slice(11, 16);
+  return `${day} ${month} ${time}`;
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { mergeEvents, situationAt, situationKey } from '../src/data/sources';
 import { estimatesSource } from '../src/feed/estimatesSource';
-import { hectares, nextLabel, nextStep, nodeState, percent, withoutObserved, withoutRealFlood } from '../src/feed/replay';
+import {
+  hectares, legendLayerOf, nextLabel, nextStep, nodeState, percent, stepTime, visibleFeatures, withoutObserved, withoutRealFlood,
+} from '../src/feed/replay';
 import { parseFeatureCollection } from '../src/data/scenario';
 import { replayFrom } from '../src/api/client';
 
@@ -66,7 +68,7 @@ describe('flood replay', () => {
     const at = (step: Parameters<typeof replay>[0]) => nextLabel(replay(step), nextStep(replay(step)));
     expect(at(null)).toBe('Start replay');
     expect(at({ frame: 0, phase: 'forecast' })).toBe('Reveal observed');
-    expect(at({ frame: 0, phase: 'observed' })).toBe('Forecast +37.2 h');
+    expect(at({ frame: 0, phase: 'observed' })).toBe('Forecast 7 Jun 13:01');
     expect(at({ frame: 1, phase: 'observed' })).toBe('End of replay');
   });
 
@@ -139,5 +141,38 @@ describe('fire replay comparison', () => {
   it('formats areas in hectares', () => {
     expect(hectares(1081.4)).toBe('1,081 ha');
     expect(hectares(null)).toBe('–');
+  });
+});
+
+describe('map legend', () => {
+  const area = [[[32.7, 46.5], [32.71, 46.5], [32.71, 46.51], [32.7, 46.5]]];
+  const features = [...parseFeatureCollection(JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      ['flood-replay-water', { kind: 'flood' }], ['flood-replay-forecast', { kind: 'flood', estimated: true }],
+      ['fire-replay-burnt', { kind: 'fire' }], ['fire-replay-forecast', { kind: 'fire', estimated: true }],
+      ['fire-replay-reference', { kind: 'fire', reference: true }],
+    ].map(([id, extra]) => ({
+      type: 'Feature', id,
+      properties: { label: String(id), source: 'test', ...(extra as object) },
+      geometry: { type: 'Polygon', coordinates: area },
+    })),
+  })).values()];
+  const ids = (list: { id: string }[]) => list.map((f) => f.id);
+
+  it('puts each feature in its legend row', () => {
+    expect(features.map(legendLayerOf)).toEqual(['flood', 'floodForecast', 'burnt', 'fireForecast', 'effis']);
+  });
+
+  it('hides a row, and swaps in the whole forecast when an observed layer is hidden', () => {
+    const fire = { ...features[3], id: 'fire-replay-prediction' };
+    expect(ids(visibleFeatures(features, new Set(['effis']), { flood: null, fire: null })))
+      .toEqual(['flood-replay-water', 'flood-replay-forecast', 'fire-replay-burnt', 'fire-replay-forecast']);
+    expect(ids(visibleFeatures(features, new Set(['burnt']), { flood: null, fire })))
+      .toEqual(['flood-replay-water', 'flood-replay-forecast', 'fire-replay-reference', 'fire-replay-prediction']);
+  });
+
+  it('labels steps by their UTC time', () => {
+    expect(stepTime(new Date('2023-06-08T08:57:00Z'))).toBe('8 Jun 08:57');
   });
 });
