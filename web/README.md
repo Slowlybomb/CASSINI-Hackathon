@@ -26,12 +26,23 @@ The dashboard opens on an interactive satellite globe centered on the lower Dnip
 
 Select **3D Terrain** to tilt the view and show elevation and shaded relief beneath either basemap. From the globe, this frames the lower Dnipro. Refuges, hazard outlines and routes remain interactive. Select **Globe** to return to the overview. The 3D view needs an internet connection. [Mapterhorn elevation tiles](https://mapterhorn.com/data-access/)
 
-The SAOL server supplies observed flood areas from UNOSAT's 7 June 2023 survey. The incident clock follows the event timeline at one incident minute per second. The history slider shows flood areas from their observation times, and refuges and incidents always show the latest server state. [Flood fetcher](../floods/README.md)
+The SAOL server supplies observed flood areas from UNOSAT's 7 June 2023 survey. Refuges and incidents always show the latest server state. [Flood fetcher](../floods/README.md)
+
+### Flood forecast timeline
+
+The top bar has a node for each frame after the dam breach: +3 h, +6 h, +12 h, +18 h, +24 h, and +37.2 h, the time of the ICEYE survey. Each frame is shown in two steps:
+
+1. **Forecast.** Selecting a node, or the primary button, shows the AI forecast for that frame (lavender, dashed) over the water observed at the previous frame (blue). The dashboard doesn't know yet where the water will go.
+2. **Reveal observed.** The observed water for the frame replaces it. Where the water went past the forecast, only the water shows. What's left of the forecast, where it expected water that didn't come, stays in lavender.
+
+The button then moves to the next frame's forecast. **End replay** shows the full observed flood again. Phones follow every step: the server sends the replay's layers in place of the observed flood and the model estimates.
+
+Only the last frame is observed. The earlier frames and every forecast are **simulated** from that survey by [`floods/frames.py`](../floods/README.md#flood-forecast-frames-framespy), and the top bar says so. Changing the step needs the authority key.
 
 | Area | Contents |
 | --- | --- |
 | **Map** | The observed flood footprint, AI estimates, incidents (coloured by severity) and refuges. Switch between **Map** and **Satellite**. |
-| **Top bar** | The incident clock and a history slider. **Back to live** returns to the present. |
+| **Top bar** | The flood forecast timeline: frame nodes, **Reveal observed** / next forecast, and **End replay**. |
 | **Left panel** | Server connection, hazards, incidents (most severe first; resolved ones folded away) and refuges. |
 
 Times are in UTC.
@@ -111,7 +122,7 @@ src/
   api/       SAOL server client: records, requests, live updates
   data/      scenario parsing and validation, event model, formatting
   editing/   drafts: refuges being placed and incidents being drawn
-  feed/      AI estimate files and the incident clock
+  feed/      AI estimate files and the flood replay steps
   incidents/ the incident form
   map/       MapLibre map, layers, markers, basemaps and worker setup
   panels/    top bar, situation panel, drawing bar, alerts, details

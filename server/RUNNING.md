@@ -15,7 +15,7 @@ It works from any folder. The script:
 1. Checks Node.js and `server/.env`, and creates `.env` from the example if it's missing.
 2. Stops a SAOL server already running on the port, so running the script again is a restart. **Every start puts the bridge suggestions back up for review**, so run it before each run-through of the demo.
 3. Starts the server and waits until it answers.
-4. The first time, with an empty database, loads the observed flood and the bridge suggestions. This takes a minute or two and needs the Python environment.
+4. The first time, with an empty database, loads the observed flood and the bridge suggestions. This takes a minute or two and needs the Python environment. On every start, it also rebuilds the flood forecast replay frames with `floods/frames.py` (about 10 seconds), which puts the replay back to its start.
 5. Keeps running until you press **Ctrl-C**, which stops the server.
 
 It refuses to stop anything on the port that isn't a SAOL server. Settings such as `PORT` work as they do for `npm start`, for example `PORT=8790 server/run.sh`.
@@ -76,16 +76,17 @@ If it warns `no SAOL_WRITE_KEY set`, the key is missing from `server/.env`, and 
 
 ## 3. Load the data (first time only)
 
-`server/run.sh` does this by itself when the database has no flood or no bridge suggestions.
+`server/run.sh` does this by itself when the database has no flood or no bridge suggestions, and rebuilds the replay frames on every start.
 
 The data is stored in `server/data/saol.db` and kept between restarts, so this is only needed once, or after deleting the database. With the server running, in a second terminal:
 
 ```sh
 .venv/bin/python floods/fetch.py     # the observed Kakhovka flood, from UNOSAT (downloads ~45 MB once)
 .venv/bin/python floods/bridges.py   # bridges the flood reached, as suggestions for review (1–2 minutes)
+.venv/bin/python floods/frames.py    # the flood forecast replay frames for the dashboard timeline (~10 seconds)
 ```
 
-Both read the authority key from `server/.env`. See [floods/README.md](../floods/README.md) for details.
+All three read the authority key from `server/.env`. See [floods/README.md](../floods/README.md) for details.
 
 ## 4. Check it works
 

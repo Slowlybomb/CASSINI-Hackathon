@@ -1,16 +1,14 @@
 // The SAOL live situation dashboard for authorities.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KhersonStage, Position } from './api/types';
+import type { KhersonStage, Position, ReplayStep } from './api/types';
 import { useServerData } from './api/useServerData';
 import { loadEstimateFiles, loadScenario } from './data/load';
 import { REGION } from './data/region';
-import type { SituationSource } from './data/sources';
+import { mergeEvents, situationAt, type SituationSource } from './data/sources';
 import type { Scenario } from './data/types';
 import { addPoint, finish, isDrawing, undoPoint, type Draft, type Shape } from './editing/draft';
-import { LIVE_START_AFTER_MINUTES } from './feed/clock';
 import { estimatesSource } from './feed/estimatesSource';
-import { useLiveFeed } from './feed/useLiveFeed';
 import { basemapsFor, resolveBasemap, type BasemapId } from './map/basemaps';
 import { focusBounds, SituationMap, type FocusRequest, type Selection } from './map/SituationMap';
 import { CreditLine } from './panels/CreditLine';
@@ -29,8 +27,10 @@ interface Loaded {
   scenario: Scenario;
   sources: SituationSource[];
   estimatesConfigured: boolean;
-  liveStart: Date;
 }
+
+/** Later than any event, so every bundled estimate file is shown. */
+const ALL_TIME = new Date(8.64e15);
 
 function load(): Loaded | Error {
   try {
@@ -40,9 +40,7 @@ function load(): Loaded | Error {
     // The flood, refuges and incidents come from the SAOL server; this feed only
     // replays AI estimate files bundled in web/data/estimates/.
     const sources = estimatesConfigured ? [estimatesSource(estimateFiles)] : [];
-    // The live incident clock starts just after the scenario's latest update.
-    const latest = scenario.stages.closure.updatedAt.getTime();
-    return { scenario, sources, estimatesConfigured, liveStart: new Date(latest + LIVE_START_AFTER_MINUTES * 60_000) };
+    return { scenario, sources, estimatesConfigured };
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error));
   }
@@ -61,29 +59,26 @@ export function App() {
   return <Dashboard {...loaded} />;
 }
 
-function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded) {
-  const feed = useLiveFeed(sources, liveStart);
+function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
+  const feedSituation = useMemo(() => situationAt(mergeEvents(sources, ALL_TIME), ALL_TIME), [sources]);
   const server = useServerData();
-  const historyTime = feed.inHistory ? feed.viewTime : null;
   const situation = useMemo(() => {
-    // Flood areas come from the server. Looking back, show those observed by then.
-    const floods = historyTime
-      ? server.floods.filter((flood) => flood.observedAt && flood.observedAt <= historyTime)
-      : server.floods;
+    // Flood areas come from the server. While the flood replay runs, the server
+    // sends the replay's water and forecast in their place.
+    const floods = server.floods;
     // "Data as of": the latest of the feed and the flood observations.
-    const updatedAt = [feed.situation.updatedAt, ...floods.map((flood) => flood.observedAt)]
+    const updatedAt = [feedSituation.updatedAt, ...floods.map((flood) => flood.observedAt)]
       .reduce<Date | null>((latest, time) => (time && (!latest || time > latest) ? time : latest), null);
-    if (historyTime) return { ...feed.situation, updatedAt, features: [...feed.situation.features, ...floods] };
     // The regional import and the exercise's Kherson extract can contain the same survey.
     const regionalSurvey = floods.find((flood) => flood.source.includes(KAKHOVKA_SURVEY));
     const exerciseFeatures = server.scenario.filter((feature) => !(
       regionalSurvey && feature.kind === 'flood' && feature.source.includes(KAKHOVKA_SURVEY) &&
       feature.observedAt?.getTime() === regionalSurvey.observedAt?.getTime()
     ));
-    const features = new Map([...feed.situation.features, ...exerciseFeatures, ...server.estimates]
+    const features = new Map([...feedSituation.features, ...exerciseFeatures, ...server.estimates]
       .map((feature) => [feature.id, feature]));
-    return { ...feed.situation, updatedAt, features: [...features.values(), ...floods] };
-  }, [historyTime, feed.situation, server.floods, server.scenario, server.estimates]);
+    return { ...feedSituation, updatedAt, features: [...features.values(), ...floods] };
+  }, [feedSituation, server.floods, server.scenario, server.estimates]);
 
   const basemaps = useMemo(() => basemapsFor(scenario.manifest), [scenario]);
   const [basemap, setBasemap] = useState(() => basemaps.find((b) => b.id === 'satellite') ?? basemaps[0] ?? null);
@@ -120,6 +115,16 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
         : null,
   );
   const [publishingReplay, setPublishingReplay] = useState(false);
+  const [stepping, setStepping] = useState(false);
+
+  const stepFloodReplay = async (step: ReplayStep | null) => {
+    setStepping(true);
+    try {
+      if (await server.setFloodReplayStep(step) && selection?.type === 'feature') setSelection(null);
+    } finally {
+      setStepping(false);
+    }
+  };
 
   const focusScenario = () => setFocus({ type: 'area', bounds: REGION.bounds });
 
@@ -127,7 +132,6 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
     setPublishingReplay(true);
     try {
       if (await server.setKhersonStage(stage)) {
-        feed.goLive();
         setSelection(null);
         if (stage === 'initial') setFocus({ type: 'area', bounds: scenario.manifest.bounds });
       }
@@ -206,8 +210,12 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
       />
       <TopBar
         title={REGION.name}
-        feed={{ ...feed, situation, historyFrom: earliestHistory(feed.historyFrom, server.floods) }}
+        updatedAt={situation.updatedAt}
         simulated={sources.some((s) => s.simulated)}
+        replay={server.floodReplay}
+        stepping={stepping}
+        online={server.connection === 'online'}
+        onStep={(step) => void stepFloodReplay(step)}
         basemaps={basemaps}
         basemapId={basemap?.id ?? null}
         onBasemap={switchBasemap}
@@ -284,12 +292,4 @@ function Dashboard({ scenario, sources, estimatesConfigured, liveStart }: Loaded
       <CreditLine basemap={basemap?.attribution} data={[...floodCredits].join(' · ')} terrain={terrain} />
     </div>
   );
-}
-
-/** The history slider's start: the feed's, or the hour before the earliest flood observation if earlier. */
-function earliestHistory(feedStart: Date, floods: { observedAt: Date | null }[]): Date {
-  const times = floods.flatMap((flood) => (flood.observedAt ? [flood.observedAt.getTime()] : []));
-  if (times.length === 0) return feedStart;
-  const hour = Math.floor(Math.min(...times) / 3_600_000) * 3_600_000;
-  return new Date(Math.min(hour, feedStart.getTime()));
 }

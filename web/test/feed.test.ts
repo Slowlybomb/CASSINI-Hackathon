@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mergeEvents, situationAt, situationKey } from '../src/data/sources';
-import { historyStart, liveTimeAfter, LIVE_SPEED } from '../src/feed/clock';
 import { estimatesSource } from '../src/feed/estimatesSource';
+import { nextLabel, nextStep, nodeState } from '../src/feed/replay';
+import { replayFrom } from '../src/api/client';
 
 const at = (time: string) => new Date(`2023-06-07T${time}:00Z`);
 
@@ -43,16 +44,39 @@ describe('with no feed sources', () => {
   });
 });
 
-describe('clock', () => {
-  it('runs at the live speed', () => {
-    expect(liveTimeAfter(at('16:35'), 1000).getTime() - at('16:35').getTime()).toBe(1000 * LIVE_SPEED);
+describe('flood replay', () => {
+  const replay = (step: { frame: number; phase: 'forecast' | 'observed' } | null) => replayFrom({
+    step,
+    frames: [
+      { frame: 0, hoursAfter: 3, at: '2023-06-06T02:50:00Z', simulated: true },
+      { frame: 1, hoursAfter: 37.18, at: '2023-06-07T13:01:00Z', simulated: false },
+    ],
   });
 
-  it('starts history on the hour before the first event', () => {
-    expect(historyStart([at('13:01'), at('17:00')], at('16:35')).toISOString()).toBe('2023-06-07T13:00:00.000Z');
+  it('steps forecast, observed, next forecast, and stops at the end', () => {
+    expect(nextStep(replay(null))).toEqual({ frame: 0, phase: 'forecast' });
+    expect(nextStep(replay({ frame: 0, phase: 'forecast' }))).toEqual({ frame: 0, phase: 'observed' });
+    expect(nextStep(replay({ frame: 0, phase: 'observed' }))).toEqual({ frame: 1, phase: 'forecast' });
+    expect(nextStep(replay({ frame: 1, phase: 'observed' }))).toBeNull();
+    expect(nextStep(replayFrom(undefined))).toBeNull();
   });
 
-  it('starts history at the fallback when there are no events', () => {
-    expect(historyStart([], at('16:35'))).toEqual(at('16:35'));
+  it('labels the next step', () => {
+    const at = (step: Parameters<typeof replay>[0]) => nextLabel(replay(step), nextStep(replay(step)));
+    expect(at(null)).toBe('Start replay');
+    expect(at({ frame: 0, phase: 'forecast' })).toBe('Reveal observed');
+    expect(at({ frame: 0, phase: 'observed' })).toBe('Forecast +37.2 h');
+    expect(at({ frame: 1, phase: 'observed' })).toBe('End of replay');
+  });
+
+  it('marks nodes observed, forecast or upcoming', () => {
+    const step = { frame: 1, phase: 'forecast' as const };
+    expect([0, 1, 2].map((frame) => nodeState(frame, step))).toEqual(['observed', 'forecast', 'upcoming']);
+    expect(nodeState(1, { frame: 1, phase: 'observed' })).toBe('observed');
+    expect(nodeState(0, null)).toBe('upcoming');
+  });
+
+  it('reads frame times as dates', () => {
+    expect(replay(null).frames[1].at.toISOString()).toBe('2023-06-07T13:01:00.000Z');
   });
 });

@@ -6,9 +6,13 @@
 
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { Estimate, EstimateInput, EstimateModel, FloodArea, FloodAreaInput, Incident, IncidentInput, Refuge, RefugeInput, IncidentStatus } from './types.ts';
+import type {
+  Estimate, EstimateInput, EstimateModel, FloodArea, FloodAreaInput, Incident, IncidentInput, IncidentStatus, Refuge, RefugeInput,
+  ReplayFrame, ReplayFrameInput, ReplayStep,
+} from './types.ts';
+import { REPLAY_PHASES } from './types.ts';
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 const SCHEMA = `
   CREATE TABLE meta (
@@ -77,6 +81,23 @@ const ESTIMATES = `
   CREATE INDEX estimates_revision ON estimates (revision);
 `;
 
+/** Added in schema version 5: the flood forecast replay frames (see floods/frames.py). */
+const FLOOD_REPLAY = `
+  CREATE TABLE flood_replay_frames (
+    frame INTEGER PRIMARY KEY,
+    body  TEXT NOT NULL  -- ReplayFrameInput as JSON
+  );
+`;
+
+/** The flood replay's state: the step on show, and the revision and time it last changed. */
+export interface FloodReplayState {
+  step: ReplayStep | null;
+  /** Revision of the last change to what the replay shows; 0 if it never ran. */
+  revision: number;
+  /** When it last changed, ISO 8601 UTC, or null if it never ran. */
+  updatedAt: string | null;
+}
+
 interface EstimateRow {
   id: string; model: EstimateModel; region_id: string; result: string;
   revision: number; updated_at: string;
@@ -144,6 +165,68 @@ export class Store {
         ('kherson_stage', ?), ('kherson_revision', ?)
       `).run(KHERSON_STAGES.indexOf(stage), revision);
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Flood forecast replay
+  // -------------------------------------------------------------------------
+
+  floodReplay(): FloodReplayState {
+    const value = (key: string) =>
+      (this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: number } | undefined)?.value;
+    const step = value('flood_replay_step') ?? -1;
+    const updated = value('flood_replay_updated');
+    return {
+      step: step < 0 ? null : { frame: Math.floor(step / 2), phase: REPLAY_PHASES[step % 2] },
+      revision: value('flood_replay_revision') ?? 0,
+      updatedAt: updated === undefined ? null : new Date(updated * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    };
+  }
+
+  /** Shows a step, or ends the replay with null. Phones receive the change. */
+  setFloodReplayStep(step: ReplayStep | null): void {
+    const current = this.floodReplay().step;
+    if (current?.frame === step?.frame && current?.phase === step?.phase) return;
+    this.write((revision) => this.markReplay(revision, step));
+  }
+
+  /** Every frame's time, without its layers. */
+  replayFrameTimes(): Pick<ReplayFrame, 'frame' | 'hoursAfter' | 'at' | 'simulated'>[] {
+    return (this.db.prepare(`
+      SELECT frame, json_extract(body, '$.hoursAfter') AS hoursAfter, json_extract(body, '$.at') AS at,
+        json_extract(body, '$.simulated') AS simulated
+      FROM flood_replay_frames ORDER BY frame
+    `).all() as { frame: number; hoursAfter: number; at: string; simulated: number }[])
+      .map((row) => ({ ...row, simulated: row.simulated === 1 }));
+  }
+
+  replayFrame(frame: number): ReplayFrame | null {
+    const row = this.db.prepare('SELECT body FROM flood_replay_frames WHERE frame = ?').get(frame) as { body: string } | undefined;
+    return row ? { ...JSON.parse(row.body) as ReplayFrameInput, frame } : null;
+  }
+
+  /** Adds or replaces one frame. A running replay shows the new layers. */
+  putReplayFrame(frame: number, input: ReplayFrameInput): void {
+    const { step } = this.floodReplay();
+    this.write((revision) => {
+      this.db.prepare('INSERT OR REPLACE INTO flood_replay_frames (frame, body) VALUES (?, ?)').run(frame, JSON.stringify(input));
+      if (step) this.markReplay(revision, step);
+    });
+  }
+
+  /** Removes every frame and ends the replay. */
+  clearReplayFrames(): void {
+    const { step } = this.floodReplay();
+    this.write((revision) => {
+      this.db.exec('DELETE FROM flood_replay_frames');
+      if (step) this.markReplay(revision, null);
+    });
+  }
+
+  private markReplay(revision: number, step: ReplayStep | null): void {
+    this.db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES
+      ('flood_replay_step', ?), ('flood_replay_revision', ?), ('flood_replay_updated', ?)
+    `).run(step ? step.frame * 2 + REPLAY_PHASES.indexOf(step.phase) : -1, revision, Math.floor(Date.now() / 1000));
   }
 
   /** Replace one model layer and notify clients. Null means a newer layer already exists. */
@@ -398,6 +481,7 @@ export class Store {
       this.db.exec('ALTER TABLE incidents ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0');
       this.db.exec(`UPDATE incidents SET suggested = 1 WHERE status = 'proposed' OR description LIKE 'Automatic proposal%'`);
     }
+    if (version < 5) this.db.exec(FLOOD_REPLAY);
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     this.db.exec('COMMIT');
   }

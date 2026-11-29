@@ -61,7 +61,7 @@ const LAYERS: LayerSpecification[] = [
     paint: { 'fill-color': COLORS.otherHazard, 'fill-opacity': 0.3 } },
   // Model estimates: faint fill and a dashed outline, so they never look observed.
   { id: 'estimate-fill', type: 'fill', source: 'situation', filter: ['all', isPolygon, isEstimate],
-    paint: { 'fill-color': COLORS.estimate, 'fill-opacity': 0.15 } },
+    paint: { 'fill-color': COLORS.estimate, 'fill-opacity': 0.3 } },
   { id: 'estimate-line', type: 'line', source: 'situation', filter: ['all', isPolygon, isEstimate],
     paint: { 'line-color': COLORS.estimate, 'line-width': 2, 'line-dasharray': [2, 2] } },
   // Suggested routes from the feed, if any.

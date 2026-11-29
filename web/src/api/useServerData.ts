@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ScenarioFeature } from '../data/types';
 import { clearAuthorityKey, getAuthorityKey, setAuthorityKey } from './authorityKey';
 import * as api from './client';
-import type { Incident, IncidentFields, KhersonStage, Refuge, RefugeFields } from './types';
+import type { FloodReplay, Incident, IncidentFields, KhersonStage, Refuge, RefugeFields, ReplayStep } from './types';
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
 
@@ -15,6 +15,8 @@ export interface ServerData {
   estimates: ScenarioFeature[];
   scenario: ScenarioFeature[];
   demoStage: KhersonStage | null;
+  /** The flood forecast replay's frames and the step on show. */
+  floodReplay: FloodReplay;
   connection: ConnectionState;
   /** The last failed save or load, shown to the user. Cleared on the next success. */
   error: string | null;
@@ -35,12 +37,14 @@ export interface ServerData {
   updateIncident(id: string, changes: Partial<IncidentFields>): Promise<Incident | null>;
   deleteIncident(id: string): Promise<void>;
   setKhersonStage(stage: KhersonStage): Promise<boolean>;
+  setFloodReplayStep(step: ReplayStep | null): Promise<boolean>;
   clearError(): void;
 }
 
 export function useServerData(): ServerData {
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof api.loadSnapshot>>>({
     refuges: [], incidents: [], floods: [], estimates: [], scenario: [], demoStage: null,
+    floodReplay: { step: null, frames: [] },
   });
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +129,7 @@ export function useServerData(): ServerData {
     updateIncident: (id, changes) => save(() => api.updateIncident(id, changes)),
     deleteIncident: async (id) => { await save(() => api.deleteIncident(id)); },
     setKhersonStage: async (stage) => (await save(() => api.setKhersonStage(stage))) !== null,
+    setFloodReplayStep: async (step) => (await save(() => api.setFloodReplayStep(step))) !== null,
     clearError: () => setError(null),
   };
 }

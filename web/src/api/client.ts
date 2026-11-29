@@ -4,7 +4,9 @@
 import type { Feature, FeatureCollection } from 'geojson';
 import { parseFeatureCollection } from '../data/scenario';
 import { getAuthorityKey } from './authorityKey';
-import type { Incident, IncidentFields, IncidentGeometry, KhersonStage, Position, Refuge, RefugeFields } from './types';
+import type {
+  FloodReplay, Incident, IncidentFields, IncidentGeometry, KhersonStage, Position, Refuge, RefugeFields, ReplayStep,
+} from './types';
 
 /** Base path of the API. The dev server forwards it to server/ (see vite.config.ts). */
 export const API_BASE = '/api/v1';
@@ -39,6 +41,7 @@ export async function loadSnapshot() {
     estimates?: FeatureCollection;
     scenario?: FeatureCollection;
     demoStage?: KhersonStage;
+    floodReplay?: ReplayJson;
   }>('GET', '/updates?proposed=1');  // proposals included for the review list
   return {
     refuges: body.refuges.features.map(refugeFrom),
@@ -47,7 +50,27 @@ export async function loadSnapshot() {
     estimates: body.estimates ? [...parseFeatureCollection(JSON.stringify(body.estimates)).values()] : [],
     scenario: body.scenario ? [...parseFeatureCollection(JSON.stringify(body.scenario)).values()] : [],
     demoStage: body.demoStage ?? null,
+    floodReplay: replayFrom(body.floodReplay),
   };
+}
+
+interface ReplayJson {
+  step: ReplayStep | null;
+  frames: { frame: number; hoursAfter: number; at: string; simulated: boolean }[];
+}
+
+/** The flood replay as the server reports it; none when the server predates it. */
+export function replayFrom(json: ReplayJson | undefined): FloodReplay {
+  if (!json) return { step: null, frames: [] };
+  return {
+    step: json.step,
+    frames: json.frames.map((frame) => ({ ...frame, at: new Date(frame.at) })),
+  };
+}
+
+/** Shows a replay step, or ends the replay with null. */
+export async function setFloodReplayStep(step: ReplayStep | null): Promise<FloodReplay> {
+  return replayFrom(await request<ReplayJson>('POST', '/flood-replay', step ?? { step: null }));
 }
 
 export function setKhersonStage(stage: KhersonStage): Promise<{ stage: KhersonStage }> {

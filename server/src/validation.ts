@@ -14,6 +14,9 @@ import {
   type IncidentInput,
   type Position,
   type RefugeInput,
+  REPLAY_PHASES,
+  type ReplayFrameInput,
+  type ReplayStep,
 } from './types.ts';
 
 /** A request body that can't be accepted. Sent to the client as HTTP 400. */
@@ -98,6 +101,37 @@ export function floodAreaPatch(body: unknown): Partial<FloodAreaInput> {
   }
   if (b.observedAt !== undefined) patch.observedAt = timestamp(b.observedAt, 'observedAt');
   return nonEmpty(patch);
+}
+
+/** A flood replay frame for PUT /flood-replay/frames/{n}. */
+export function replayFrameInput(body: unknown): ReplayFrameInput {
+  const b = object(body);
+  if (typeof b.hoursAfter !== 'number' || !Number.isFinite(b.hoursAfter) || b.hoursAfter < 0) {
+    throw new InvalidInput('hoursAfter must be a number of hours, 0 or more');
+  }
+  if (typeof b.simulated !== 'boolean') throw new InvalidInput('simulated must be true or false');
+  const layer = (value: unknown) => (value === null || value === undefined ? null : floodGeometry(value));
+  return {
+    hoursAfter: b.hoursAfter,
+    at: timestamp(b.at, 'at'),
+    simulated: b.simulated,
+    attribution: b.attribution === undefined || b.attribution === null ? null : text(b.attribution, 'attribution', 300),
+    observed: layer(b.observed),
+    forecast: layer(b.forecast),
+    remainder: layer(b.remainder),
+  };
+}
+
+/** The replay step for POST /flood-replay: `{ "frame", "phase" }`, or `{ "step": null }` to end it. */
+export function replayStepInput(body: unknown, frames: number): ReplayStep | null {
+  const b = object(body);
+  if ('step' in b && b.step === null) return null;
+  if (typeof b.frame !== 'number' || !Number.isInteger(b.frame) || b.frame < 0 || b.frame >= frames) {
+    throw new InvalidInput(frames === 0
+      ? 'No flood replay frames are loaded. Run floods/frames.py first.'
+      : `frame must be a whole number from 0 to ${frames - 1}`);
+  }
+  return { frame: b.frame, phase: oneOf(b.phase, REPLAY_PHASES, 'phase') };
 }
 
 export function estimateInput(body: unknown, model: EstimateModel): EstimateInput {

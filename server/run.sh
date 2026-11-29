@@ -8,7 +8,9 @@
 #    every start puts the bridge suggestions back up for review.
 # 3. Starts the server and waits until it answers.
 # 4. The first time (empty database), loads the observed flood and the bridge
-#    suggestions with the Python scripts in floods/.
+#    suggestions with the Python scripts in floods/. On every start, rebuilds
+#    the flood forecast replay frames (floods/frames.py), which also resets the
+#    replay to its start.
 # 5. Keeps running until Ctrl-C, which stops the server.
 #
 # See RUNNING.md for what each step does by hand.
@@ -111,6 +113,19 @@ if [[ "$FLOODS" == 0 || "$BRIDGES" == 0 ]]; then
       "$PYTHON" "$REPO_DIR/floods/bridges.py" --server "http://localhost:${PORT}" || say "Loading the bridges failed; see above."
     fi
   fi
+fi
+
+# The flood forecast replay frames, rebuilt from the observed flood on every start.
+# This also ends any replay left running, so each demo starts from the first frame.
+if [[ "$(count floods)" == 0 ]]; then
+  say "No observed flood on the server, so no flood forecast frames to build."
+elif [[ -z "$PYTHON" ]] || ! "$PYTHON" -c 'import requests, numpy, rasterio, shapely' 2>/dev/null; then
+  say "Can't build the flood forecast frames: the Python packages are missing."
+  say "Set them up once from the repository root, then run this again:"
+  say "  python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt"
+else
+  say "Building the flood forecast replay frames…"
+  "$PYTHON" "$REPO_DIR/floods/frames.py" --server "http://localhost:${PORT}" || say "Loading the frames failed; see above."
 fi
 
 # --- 5. Run until Ctrl-C ----------------------------------------------------

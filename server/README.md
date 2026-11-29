@@ -62,6 +62,10 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `GET /events` | Server-sent events: `change` with `{ "revision" }` after every write, `call` for a [simulated call](#simulated-calls) |
 | `GET /estimates` | Current published model estimates as a GeoJSON FeatureCollection. |
 | `PUT /estimates/{model}/{region}` | Publish or clear one model layer. Requires `Authorization: Bearer <token>`. |
+| `GET /flood-replay` | The flood forecast replay: `{ "step": { "frame", "phase" } \| null, "frames": [{ "frame", "hoursAfter", "at", "simulated" }] }` |
+| `POST /flood-replay` | Show a step, `{ "frame": 2, "phase": "forecast" \| "observed" }`, or end the replay with `{ "step": null }`. Returns the replay. |
+| `PUT /flood-replay/frames/{n}` | Add or replace frame `n` (from `floods/frames.py`): `{ "hoursAfter", "at", "simulated", "attribution"?, "observed", "forecast", "remainder" }`, each layer a Polygon, MultiPolygon or `null` |
+| `DELETE /flood-replay/frames` | Remove every frame and end the replay. 204 |
 | `POST /demo/kherson` | With `SAOL_KHERSON_DEMO=1`, publish the exercise stage from `{ "stage": "initial" \| "closure" \| "off" }`. Returns the selected stage. |
 
 Allowed values:
@@ -132,6 +136,19 @@ Polling `updates` whenever the phone has a connection is enough. While online, a
 
 The dashboard reads a full snapshot of refuges, incidents, and flood areas from `GET /updates` when it connects or receives an event. Snapshot responses use `Cache-Control: no-store` so each refresh reads the current server state.
 
+### Flood forecast replay
+
+The dashboard steps through frames after the Kakhovka dam breach: for each, the AI forecast first, then the observed water. [`floods/frames.py`](../floods/README.md#flood-forecast-frames-framespy) builds and uploads the frames. The step is stored in the database and survives a restart.
+
+While a step is shown, `/updates` sends the replay's two layers **in place of** the observed flood areas and the model estimates, which it lists in `deleted`. Phones need no changes to draw it:
+
+| `id` | Group | Shows |
+| --- | --- | --- |
+| `flood-replay-water` | `floods`, `kind: "flood"` | The water observed at the frame (before the reveal: at the previous frame). `simulated: true` except for the survey frame. |
+| `flood-replay-forecast` | `estimates`, `kind: "flood"`, `estimated: true`, `simulated: true` | Before the reveal: the forecast for the frame, without water already shown. After: the forecast beyond the observed water. Left out when empty. |
+
+Both carry `observedAt` (the frame's time), `updatedAt` (when the step changed) and `replayFrame`. Ending the replay deletes both and sends the observed flood areas and estimates again. Every `/updates` response includes `floodReplay` with the step and frame times. `GET /floods` and `GET /estimates` always return the real records. Don't run the Kherson exercise at the same time: its archive flood outline would show alongside the replay.
+
 ### Kherson exercise
 
 Start the server with `SAOL_KHERSON_DEMO=1 npm start`. In the dashboard’s **Situation** panel, choose **Start exercise**, then **Publish bridge closure**. The phone receives the closure and replacement route together at one revision. **Reset exercise** restores the initial route and **End** removes the exercise features. The stage survives a server restart. Starting the server with the exercise disabled ends any previously published stage.
@@ -191,6 +208,7 @@ src/
   alerts.ts      SMS alerts: contacts, checks, sending
   senders/       vonage.ts: sends SMS through Vonage
   advertise.ts   announces the server to phones with Bonjour
+  flood-replay.ts  the flood forecast replay's layers for /updates
   import-floods.ts  loads flood outlines from a GeoJSON file
   http.ts        routes, request handling, event stream
   store.ts       SQLite schema, reads and writes, change tracking

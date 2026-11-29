@@ -59,42 +59,97 @@
   font-size: var(--size-secondary);
 }
 
-.top-bar-live {
+/* Flood forecast timeline: a node per frame, joined by a line. */
+.replay {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-left: auto;
 }
 
-.clock {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  min-width: 190px;
+.replay-nodes {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.history-badge {
-  display: inline-flex;
+.replay-node {
+  position: relative;
+}
+
+/* The line to the previous node: solid once the water has got there. */
+.replay-node + .replay-node::before {
+  content: '';
+  position: absolute;
+  top: 13px;
+  right: calc(50% + 9px);
+  width: calc(100% - 18px);
+  height: 2px;
+  background: var(--divider);
+}
+
+.replay-node.is-observed + .replay-node::before,
+.replay-node.is-observed + .replay-node.is-forecast::before {
+  background: var(--flood);
+}
+
+.replay-node button {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: var(--size-secondary);
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  gap: 3px;
+  width: 54px;
+  padding: 6px 4px 2px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-muted);
 }
 
-.history-badge {
-  background: var(--selected);
+.replay-node button:hover:not(:disabled) {
+  background: var(--surface-raised);
+}
+
+.replay-node button:disabled {
+  cursor: default;
+}
+
+.replay-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--text-muted);
+  background: transparent;
+}
+
+.replay-node.is-forecast .replay-dot {
+  border: 2px dashed var(--estimate);
+  background: rgba(200, 162, 255, 0.3);
+}
+
+.replay-node.is-observed .replay-dot {
+  border-color: var(--text);
+  background: var(--flood);
+}
+
+.replay-node.is-active .replay-dot {
+  box-shadow: 0 0 0 3px var(--selected);
+}
+
+.replay-node.is-active button {
   color: var(--text);
+  font-weight: 600;
 }
 
-.history-slider {
-  width: 200px;
-  accent-color: var(--text);
-}
-
-.history-range {
+.replay-hours {
+  font-size: var(--size-secondary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.replay-empty {
+  margin: 0 0 0 auto;
 }
 
 /* ---------------------------------------------------------------- Controls */
@@ -542,8 +597,7 @@
 }
 
 @media (max-width: 1080px) {
-  .history-slider { width: 110px; }
-  .history-range { display: none; }
+  .replay-node button { width: 44px; }
 }
 
 @media (max-width: 760px) {
@@ -555,7 +609,8 @@
     gap: 4px 8px;
   }
 
-  .top-bar-live {
+  .replay,
+  .replay-empty {
     grid-column: 1 / -1;
     grid-row: 2;
     gap: 6px;
@@ -563,8 +618,7 @@
     margin: 0;
   }
 
-  .clock { min-width: 0; font-size: var(--size-secondary); }
-  .history-slider { flex: 1; min-width: 48px; max-width: 160px; }
+  .replay-node button { width: 40px; }
   .top-bar-title p { flex-wrap: wrap; }
   .top-bar .segmented button { padding-inline: 8px; }
 

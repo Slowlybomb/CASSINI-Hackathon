@@ -1,9 +1,10 @@
 # Flood tools
 
-Two scripts that feed the [SAOL server](../server/README.md):
+Three scripts that feed the [SAOL server](../server/README.md):
 
 - `fetch.py` loads the observed flood from the June 2023 Kakhovka dam breach, so the dashboard and the phone app receive it as live server data instead of a file built into either app.
 - `bridges.py` proposes bridge incidents where that flood water reached a bridge, for authorities to review.
+- `frames.py` builds the flood forecast replay: frames after the breach, each with an AI forecast and the water observed.
 
 ## Flood extent (`fetch.py`)
 
@@ -56,6 +57,27 @@ python floods/bridges.py --include-minor     # also farm tracks and service road
 On the Kakhovka flood of 7 June 2023, about 20 of 75 road bridges were reached (the counts shift slightly as OpenStreetMap is edited).
 
 Bridge data © OpenStreetMap contributors (ODbL).
+
+## Flood forecast frames (`frames.py`)
+
+Only the end of the flood is observed: the ICEYE extent of 7 June 2023, 37.2 hours after the breach (taken as 23:50 UTC on 5 June, 02:50 local time). `frames.py` works back from it to six frames, which the dashboard steps through (see [the dashboard](../web/README.md#flood-forecast-timeline)):
+
+| Frame | +3 h | +6 h | +12 h | +18 h | +24 h | +37.2 h |
+| --- | --- | --- | --- | --- | --- | --- |
+| Share of the final area under water | 5% | 14% | 35% | 58% | 80% | 100% (the survey) |
+
+- **Observed water (simulated, except the last frame).** The water travels from the dam on a 150 m grid: fast along the Dnipro channel and through land the survey shows flooded, eight times slower over dry land. Each frame keeps the part of the surveyed extent the water had reached.
+- **AI forecast (simulated).** The same travel distances, distorted by a smooth field that is different for every frame, so the forecast runs ahead in some reaches and lags in others. It spills up to 160 m past the real water's edge in patches. It covers 76–99% of each frame's water.
+- **Layers sent to the server**, already cut against each other: `observed`, `forecast` (minus the previous frame's water: shown before the reveal) and `remainder` (minus this frame's water: shown after). The map never draws water twice.
+
+```sh
+python floods/frames.py                        # server on http://localhost:8787
+python floods/frames.py --dry-run out/         # write frame_N.geojson files, don't upload
+```
+
+It reads the observed flood from the server, so run `fetch.py` first. It replaces all frames and ends a running replay. [`server/run.sh`](../server/run.sh) runs it on every server start, so each demo starts from the first frame. Edit `FRAMES` and the `FORECAST_*` settings at the top to change the frames or how wrong the forecast is. It needs `numpy`, `rasterio` and `shapely` from `requirements.txt`, and takes about 10 seconds.
+
+These frames are a demonstration of forecast-then-observe, not a hydrodynamic model or a real forecast.
 
 ## Credit
 

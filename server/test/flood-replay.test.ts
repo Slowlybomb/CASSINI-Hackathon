@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, it } from 'node:test';
+import { createApi } from '../src/http.ts';
+import { Store } from '../src/store.ts';
+
+const store = new Store(':memory:');
+const server = createApi(store);
+let base = '';
+
+before(async () => {
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
+});
+after(() => {
+  server.closeAllConnections();
+  server.close();
+});
+
+const call = async (method: string, path: string, body?: unknown) => {
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+};
+
+/** A square area at `lon`, so each layer is recognisable. */
+const square = (lon: number) => {
+  const east = Math.round((lon + 0.01) * 1e6) / 1e6;
+  return { type: 'Polygon', coordinates: [[[lon, 46.6], [east, 46.6], [east, 46.61], [lon, 46.61], [lon, 46.6]]] };
+};
+
+const frame = (hoursAfter: number, layers: { observed?: number; forecast?: number; remainder?: number }, simulated = true) => ({
+  hoursAfter,
+  at: new Date(Date.UTC(2023, 5, 5, 23, 50) + hoursAfter * 3_600_000).toISOString().replace('.000', ''),
+  simulated,
+  attribution: 'Flood extent: UNOSAT / ICEYE, CC BY-SA',
+  observed: layers.observed === undefined ? null : square(layers.observed),
+  forecast: layers.forecast === undefined ? null : square(layers.forecast),
+  remainder: layers.remainder === undefined ? null : square(layers.remainder),
+});
+
+const ids = (collection: { features: { id: string }[] }) => collection.features.map((f) => f.id);
+
+describe('flood forecast replay', () => {
+  let observedFlood = '';
+
+  it('starts with no frames and refuses steps until frames are loaded', async () => {
+    const created = await call('POST', '/floods', { name: 'Observed flood', geometry: square(32.0) });
+    observedFlood = created.body.id;
+    assert.deepEqual((await call('GET', '/flood-replay')).body, { step: null, frames: [] });
+    const refused = await call('POST', '/flood-replay', { frame: 0, phase: 'forecast' });
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error, /floods\/frames\.py/);
+  });
+
+  it('stores frames and lists their times', async () => {
+    assert.equal((await call('DELETE', '/flood-replay/frames')).status, 204);
+    await call('PUT', '/flood-replay/frames/0', frame(3, { observed: 32.1, forecast: 32.2, remainder: 32.3 }));
+    await call('PUT', '/flood-replay/frames/1', frame(6, { observed: 32.4, forecast: 32.5 }, false));
+    const { body } = await call('GET', '/flood-replay');
+    assert.equal(body.step, null);
+    assert.deepEqual(body.frames.map((f: { hoursAfter: number; simulated: boolean }) => [f.hoursAfter, f.simulated]), [[3, true], [6, false]]);
+    // Not running: phones still get the observed flood.
+    const updates = (await call('GET', '/updates')).body;
+    assert.deepEqual(ids(updates.floods), [observedFlood]);
+  });
+
+  it('rejects bad frames and steps', async () => {
+    assert.equal((await call('PUT', '/flood-replay/frames/2', { ...frame(9, {}), hoursAfter: -1 })).status, 400);
+    assert.equal((await call('PUT', '/flood-replay/frames/2', { ...frame(9, {}), observed: { type: 'Point', coordinates: [32, 46] } })).status, 400);
+    assert.equal((await call('POST', '/flood-replay', { frame: 2, phase: 'forecast' })).status, 400);
+    assert.equal((await call('POST', '/flood-replay', { frame: 0, phase: 'later' })).status, 400);
+  });
+
+  it('shows the first forecast with no water yet, in place of the observed flood', async () => {
+    const before = (await call('GET', '/health')).body.revision;
+    const set = await call('POST', '/flood-replay', { frame: 0, phase: 'forecast' });
+    assert.deepEqual(set.body.step, { frame: 0, phase: 'forecast' });
+
+    const updates = (await call('GET', `/updates?since=${before}`)).body;
+    assert.deepEqual(ids(updates.floods), []);
+    assert.deepEqual(ids(updates.estimates), ['flood-replay-forecast']);
+    const forecast = updates.estimates.features[0];
+    assert.deepEqual(forecast.geometry, square(32.2));
+    assert.equal(forecast.properties.kind, 'flood');
+    assert.equal(forecast.properties.estimated, true);
+    assert.equal(forecast.properties.simulated, true);
+    assert.equal(forecast.properties.observedAt, '2023-06-06T02:50:00Z');
+    assert.ok(updates.deleted.floods.includes(observedFlood), 'the observed flood is hidden');
+    assert.ok(updates.deleted.floods.includes('flood-replay-water'));
+    assert.deepEqual(updates.floodReplay.step, { frame: 0, phase: 'forecast' });
+  });
+
+  it('reveals the observed water and keeps only the forecast beyond it', async () => {
+    const before = (await call('GET', '/health')).body.revision;
+    await call('POST', '/flood-replay', { frame: 0, phase: 'observed' });
+    const updates = (await call('GET', `/updates?since=${before}`)).body;
+    assert.deepEqual(updates.floods.features.map((f: { id: string; geometry: unknown }) => [f.id, f.geometry]),
+      [['flood-replay-water', square(32.1)]]);
+    assert.equal(updates.floods.features[0].properties.simulated, true);
+    assert.deepEqual(updates.estimates.features[0].geometry, square(32.3));
+  });
+
+  it("shows the next forecast over the previous frame's water, and drops an empty layer", async () => {
+    await call('POST', '/flood-replay', { frame: 1, phase: 'forecast' });
+    const before = (await call('GET', '/health')).body.revision;
+    const forecast = (await call('GET', '/updates')).body;
+    assert.deepEqual(forecast.floods.features[0].geometry, square(32.1), 'previous frame water');
+    assert.deepEqual(forecast.estimates.features[0].geometry, square(32.5));
+
+    await call('POST', '/flood-replay', { frame: 1, phase: 'observed' });
+    const revealed = (await call('GET', `/updates?since=${before}`)).body;
+    assert.deepEqual(revealed.floods.features[0].geometry, square(32.4));
+    assert.equal(revealed.floods.features[0].properties.simulated, false, 'the last frame is the survey');
+    assert.deepEqual(ids(revealed.estimates), []);
+    assert.ok(revealed.deleted.estimates.includes('flood-replay-forecast'), 'no remainder: forecast removed');
+  });
+
+  it('keeps the observed flood hidden when it changes during the replay', async () => {
+    const before = (await call('GET', '/health')).body.revision;
+    await call('PATCH', `/floods/${observedFlood}`, { name: 'Observed flood, updated' });
+    const updates = (await call('GET', `/updates?since=${before}`)).body;
+    assert.deepEqual(ids(updates.floods), []);
+    assert.ok(updates.deleted.floods.includes(observedFlood));
+  });
+
+  it('ends: removes the replay layers and sends the observed flood again', async () => {
+    const before = (await call('GET', '/health')).body.revision;
+    await call('POST', '/flood-replay', { step: null });
+    const updates = (await call('GET', `/updates?since=${before}`)).body;
+    assert.deepEqual(ids(updates.floods), [observedFlood]);
+    assert.ok(updates.deleted.floods.includes('flood-replay-water'));
+    assert.ok(updates.deleted.estimates.includes('flood-replay-forecast'));
+    assert.equal(updates.floodReplay.step, null);
+  });
+
+  it('ends when the frames are cleared', async () => {
+    await call('POST', '/flood-replay', { frame: 0, phase: 'forecast' });
+    await call('DELETE', '/flood-replay/frames');
+    assert.deepEqual((await call('GET', '/flood-replay')).body, { step: null, frames: [] });
+  });
+
+  it('needs the authority key to step the replay', async () => {
+    const locked = createApi(new Store(':memory:'), { writeKey: 'secret' });
+    await new Promise<void>((done) => locked.listen(0, '127.0.0.1', done));
+    try {
+      const url = `http://127.0.0.1:${(locked.address() as AddressInfo).port}/api/v1/flood-replay`;
+      const response = await fetch(url, { method: 'POST', body: JSON.stringify({ step: null }) });
+      assert.equal(response.status, 401);
+    } finally {
+      locked.closeAllConnections();
+      locked.close();
+    }
+  });
+});

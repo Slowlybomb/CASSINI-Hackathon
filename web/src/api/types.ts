@@ -4,6 +4,25 @@ export type Position = [number, number];  // [longitude, latitude]
 
 export type KhersonStage = 'off' | 'initial' | 'closure';
 
+/** Flood forecast replay (see server/README.md): a frame's AI forecast, then its observed flood. */
+export type ReplayPhase = 'forecast' | 'observed';
+export interface ReplayStep {
+  frame: number;
+  phase: ReplayPhase;
+}
+export interface ReplayFrame {
+  frame: number;
+  /** Hours after the dam breach. */
+  hoursAfter: number;
+  at: Date;
+  /** False for a frame that is a real observation. */
+  simulated: boolean;
+}
+export interface FloodReplay {
+  step: ReplayStep | null;
+  frames: ReplayFrame[];
+}
+
 export const REFUGE_STATUSES = ['open', 'full', 'closed'] as const;
 export type RefugeStatus = (typeof REFUGE_STATUSES)[number];
 

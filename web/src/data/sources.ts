@@ -1,8 +1,7 @@
 // Where the dashboard's data comes from.
 //
 // Every source produces timed events. The dashboard merges them, orders them by
-// time and shows the situation at the current clock time. Today the sources are
-// optional AI estimate files.
+// time and shows the situation. Today the sources are optional AI estimate files.
 // A real backend can later be added as another SituationSource without changing
 // the panels or the map.
 

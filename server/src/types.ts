@@ -107,3 +107,39 @@ export interface Estimate extends EstimateInput {
   revision: number;
   updatedAt: string;
 }
+
+/**
+ * Flood forecast replay: frames after the dam breach, each with the AI forecast
+ * shown first and the observed flood revealed after. See floods/frames.py.
+ */
+export const REPLAY_PHASES = ['forecast', 'observed'] as const;
+export type ReplayPhase = (typeof REPLAY_PHASES)[number];
+
+/** The frame on show, and whether its observed flood has been revealed. */
+export interface ReplayStep {
+  frame: number;
+  phase: ReplayPhase;
+}
+
+/**
+ * One frame, its three layers already cut against each other by floods/frames.py:
+ * - `observed`: the flood observed at this frame
+ * - `forecast`: the AI forecast minus the previous frame's observed flood
+ * - `remainder`: the AI forecast minus this frame's observed flood
+ */
+export interface ReplayFrameInput {
+  /** Hours after the dam breach. */
+  hoursAfter: number;
+  /** The frame's time, ISO 8601 UTC. */
+  at: string;
+  /** False only for a frame that is a real observation rather than a simulation. */
+  simulated: boolean;
+  attribution: string | null;
+  observed: FloodGeometry | null;
+  forecast: FloodGeometry | null;
+  remainder: FloodGeometry | null;
+}
+
+export interface ReplayFrame extends ReplayFrameInput {
+  frame: number;
+}
