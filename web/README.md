@@ -35,6 +35,10 @@ The top bar has a node for each frame after the dam breach: +3 h, +6 h, +12 h, +
 1. **Forecast.** Selecting a node, or the primary button, shows the AI forecast for that frame (lavender, dashed) over the water observed at the previous frame (blue). The dashboard doesn't know yet where the water will go.
 2. **Reveal observed.** The observed water for the frame replaces it. Where the water went past the forecast, only the water shows. What's left of the forecast, where it expected water that didn't come, stays in lavender.
 
+Next to the timeline, **Confidence** is the forecast's own confidence for the frame, shown before the reveal (simulated). After the reveal, **Covered** is measured: the share of the observed water the forecast covered, and the share of the forecast where no water came (false alarm).
+
+**Real flood on / off** hides the observed water on this dashboard only, and shows the whole AI forecast for the frame instead of the part beyond the water, to compare the two. Phones keep the normal view.
+
 The button then moves to the next frame's forecast. **End replay** shows the full observed flood again. Phones follow every step: the server sends the replay's layers in place of the observed flood and the model estimates.
 
 Only the last frame is observed. The earlier frames and every forecast are **simulated** from that survey by [`floods/frames.py`](../floods/README.md#flood-forecast-frames-framespy), and the top bar says so. Changing the step needs the authority key.

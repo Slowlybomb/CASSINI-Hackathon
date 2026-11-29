@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mergeEvents, situationAt, situationKey } from '../src/data/sources';
 import { estimatesSource } from '../src/feed/estimatesSource';
-import { nextLabel, nextStep, nodeState } from '../src/feed/replay';
+import { nextLabel, nextStep, nodeState, percent, withoutRealFlood } from '../src/feed/replay';
+import { parseFeatureCollection } from '../src/data/scenario';
 import { replayFrom } from '../src/api/client';
 
 const at = (time: string) => new Date(`2023-06-07T${time}:00Z`);
@@ -78,5 +79,38 @@ describe('flood replay', () => {
 
   it('reads frame times as dates', () => {
     expect(replay(null).frames[1].at.toISOString()).toBe('2023-06-07T13:01:00.000Z');
+  });
+
+  it('reads confidence and scores, missing ones as null', () => {
+    const read = replayFrom({ step: null, frames: [
+      { frame: 0, hoursAfter: 3, at: '2023-06-06T02:50:00Z', simulated: true, confidence: 0.85, coverage: null },
+    ] }).frames[0];
+    expect([read.confidence, read.coverage, read.falseAlarm]).toEqual([0.85, null, null]);
+    expect(percent(0.854)).toBe('85%');
+  });
+});
+
+describe('real flood off', () => {
+  const area = [[[32.6, 46.6], [32.61, 46.6], [32.61, 46.61], [32.6, 46.6]]];
+  const features = [...parseFeatureCollection(JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      ['flood-replay-water', {}], ['observed-survey', {}],
+      ['flood-replay-forecast', { estimated: true }], ['other-estimate', { estimated: true }],
+    ].map(([id, extra]) => ({
+      type: 'Feature', id,
+      properties: { kind: 'flood', label: String(id), source: 'test', ...(extra as object) },
+      geometry: { type: 'Polygon', coordinates: area },
+    })),
+  })).values()];
+  const prediction = { ...features[2], id: 'flood-replay-prediction' };
+  const ids = (list: { id: string }[]) => list.map((f) => f.id);
+
+  it('hides the observed water and shows the whole forecast instead of the cut one', () => {
+    expect(ids(withoutRealFlood(features, prediction))).toEqual(['other-estimate', 'flood-replay-prediction']);
+  });
+
+  it('keeps the cut forecast until the whole one has loaded', () => {
+    expect(ids(withoutRealFlood(features, null))).toEqual(['flood-replay-forecast', 'other-estimate']);
   });
 });

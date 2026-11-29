@@ -64,7 +64,8 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 | `PUT /estimates/{model}/{region}` | Publish or clear one model layer. Requires `Authorization: Bearer <token>`. |
 | `GET /flood-replay` | The flood forecast replay: `{ "step": { "frame", "phase" } \| null, "frames": [{ "frame", "hoursAfter", "at", "simulated" }] }` |
 | `POST /flood-replay` | Show a step, `{ "frame": 2, "phase": "forecast" \| "observed" }`, or end the replay with `{ "step": null }`. Returns the replay. |
-| `PUT /flood-replay/frames/{n}` | Add or replace frame `n` (from `floods/frames.py`): `{ "hoursAfter", "at", "simulated", "attribution"?, "observed", "forecast", "remainder" }`, each layer a Polygon, MultiPolygon or `null` |
+| `PUT /flood-replay/frames/{n}` | Add or replace frame `n` (from `floods/frames.py`): `{ "hoursAfter", "at", "simulated", "attribution"?, "confidence"?, "coverage"?, "falseAlarm"?, "observed", "forecast", "remainder", "prediction"? }`. Scores are 0 to 1; layers a Polygon, MultiPolygon or `null`. |
+| `GET /flood-replay/frames/{n}/prediction` | `{ "feature" }`: the whole AI forecast for frame `n`, not cut against the water, or `null`. For the dashboard's real-flood-off comparison; never sent to phones. |
 | `DELETE /flood-replay/frames` | Remove every frame and end the replay. 204 |
 | `POST /demo/kherson` | With `SAOL_KHERSON_DEMO=1`, publish the exercise stage from `{ "stage": "initial" \| "closure" \| "off" }`. Returns the selected stage. |
 
@@ -147,7 +148,7 @@ While a step is shown, `/updates` sends the replay's two layers **in place of** 
 | `flood-replay-water` | `floods`, `kind: "flood"` | The water observed at the frame (before the reveal: at the previous frame). `simulated: true` except for the survey frame. |
 | `flood-replay-forecast` | `estimates`, `kind: "flood"`, `estimated: true`, `simulated: true` | Before the reveal: the forecast for the frame, without water already shown. After: the forecast beyond the observed water. Left out when empty. |
 
-Both carry `observedAt` (the frame's time), `updatedAt` (when the step changed) and `replayFrame`. Ending the replay deletes both and sends the observed flood areas and estimates again. Every `/updates` response includes `floodReplay` with the step and frame times. `GET /floods` and `GET /estimates` always return the real records. Don't run the Kherson exercise at the same time: its archive flood outline would show alongside the replay.
+Both carry `observedAt` (the frame's time), `updatedAt` (when the step changed) and `replayFrame`. The forecast also carries `confidence` (0 to 1), and its `description` states it and, after the reveal, how much of the water it covered. In `floodReplay.frames`, `confidence` is always sent; `coverage` and `falseAlarm` only for frames already revealed, so the dashboard can't show the answer early. Ending the replay deletes both and sends the observed flood areas and estimates again. Every `/updates` response includes `floodReplay` with the step and frame times. `GET /floods` and `GET /estimates` always return the real records. Don't run the Kherson exercise at the same time: its archive flood outline would show alongside the replay.
 
 ### Kherson exercise
 

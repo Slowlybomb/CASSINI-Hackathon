@@ -3,6 +3,7 @@
 
 import type { Feature, FeatureCollection } from 'geojson';
 import { parseFeatureCollection } from '../data/scenario';
+import type { ScenarioFeature } from '../data/types';
 import { getAuthorityKey } from './authorityKey';
 import type {
   FloodReplay, Incident, IncidentFields, IncidentGeometry, KhersonStage, Position, Refuge, RefugeFields, ReplayStep,
@@ -56,7 +57,10 @@ export async function loadSnapshot() {
 
 interface ReplayJson {
   step: ReplayStep | null;
-  frames: { frame: number; hoursAfter: number; at: string; simulated: boolean }[];
+  frames: {
+    frame: number; hoursAfter: number; at: string; simulated: boolean;
+    confidence?: number | null; coverage?: number | null; falseAlarm?: number | null;
+  }[];
 }
 
 /** The flood replay as the server reports it; none when the server predates it. */
@@ -64,8 +68,21 @@ export function replayFrom(json: ReplayJson | undefined): FloodReplay {
   if (!json) return { step: null, frames: [] };
   return {
     step: json.step,
-    frames: json.frames.map((frame) => ({ ...frame, at: new Date(frame.at) })),
+    frames: json.frames.map((frame) => ({
+      ...frame,
+      at: new Date(frame.at),
+      confidence: frame.confidence ?? null,
+      coverage: frame.coverage ?? null,
+      falseAlarm: frame.falseAlarm ?? null,
+    })),
   };
+}
+
+/** The whole AI forecast for a frame, for comparing with the real flood. Null when the frame has none. */
+export async function loadPrediction(frame: number): Promise<ScenarioFeature | null> {
+  const { feature } = await request<{ feature: Feature | null }>('GET', `/flood-replay/frames/${frame}/prediction`);
+  if (!feature) return null;
+  return parseFeatureCollection(JSON.stringify({ type: 'FeatureCollection', features: [feature] })).values().next().value ?? null;
 }
 
 /** Shows a replay step, or ends the replay with null. */

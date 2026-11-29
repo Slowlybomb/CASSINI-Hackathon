@@ -99,7 +99,7 @@
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  width: 54px;
+  width: 48px;
   padding: 6px 4px 2px;
   background: none;
   border: 0;
@@ -150,6 +150,40 @@
 
 .replay-empty {
   margin: 0 0 0 auto;
+}
+
+/* The forecast's confidence and, after the reveal, its measured score. */
+.replay-scores {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.replay-scores .chip,
+.replay .button-primary,
+.replay .button-quiet {
+  white-space: nowrap;
+}
+
+/* Real flood on/off, for comparing the forecast with what happened. */
+.real-flood-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.real-flood-toggle .swatch {
+  margin-top: 0;
+}
+
+.real-flood-toggle:not(.is-selected) .swatch {
+  background: transparent;
+}
+
+.real-flood-toggle.is-selected {
+  background: var(--selected);
 }
 
 /* ---------------------------------------------------------------- Controls */

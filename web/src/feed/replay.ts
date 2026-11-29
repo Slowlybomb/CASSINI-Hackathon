@@ -3,6 +3,7 @@
 // follow it too.
 
 import type { FloodReplay, ReplayFrame, ReplayStep } from '../api/types';
+import type { ScenarioFeature } from '../data/types';
 
 /** How a frame's node on the timeline looks. */
 export type NodeState = 'observed' | 'forecast' | 'upcoming';
@@ -40,4 +41,24 @@ export function hoursLabel(frame: ReplayFrame | undefined): string {
 
 export function frameAt(replay: FloodReplay, frame: number): ReplayFrame | undefined {
   return replay.frames.find((f) => f.frame === frame);
+}
+
+/** The replay's forecast layer, cut against the observed water (see server/src/flood-replay.ts). */
+export const REPLAY_FORECAST_ID = 'flood-replay-forecast';
+
+/**
+ * The map with the real flood turned off, to compare it with the forecast: no
+ * observed flood areas, and the whole forecast for the frame in place of the
+ * forecast cut against the water. Until the whole forecast arrives, the cut one stays.
+ */
+export function withoutRealFlood(features: ScenarioFeature[], prediction: ScenarioFeature | null): ScenarioFeature[] {
+  return [
+    ...features.filter((f) => !(f.kind === 'flood' && !f.estimated) && !(prediction && f.id === REPLAY_FORECAST_ID)),
+    ...(prediction ? [prediction] : []),
+  ];
+}
+
+/** "85%" */
+export function percent(share: number): string {
+  return `${Math.round(share * 100)}%`;
 }

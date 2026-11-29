@@ -11,6 +11,7 @@
 #    - the observed Kakhovka flood, Dnipro-wide (floods/fetch.py), replacing older
 #      Kherson-only copies of the same survey;
 #    - the bridges the flood reached, for review (floods/bridges.py);
+#    - the flood forecast replay frames, rebuilt every start (floods/frames.py);
 #    - the AI flood estimate from Sentinel-2 (ml/auto_flood.py), when Copernicus
 #      credentials are in .env (CDSE_CLIENT_ID, CDSE_CLIENT_SECRET).
 #    Each step is skipped when its data is already there, so later starts are quick.
@@ -175,6 +176,17 @@ else
     say "Finding the bridges the flood reached (1-2 minutes)..."
     "$PYTHON" "$ROOT/floods/bridges.py" --server "http://localhost:$API_PORT" || say "Finding bridges failed; see above."
   fi
+fi
+
+# The flood forecast replay frames: rebuilt on every start, which also puts the
+# dashboard's flood timeline back to its start.
+if [ "$(features floods count)" = 0 ]; then
+  say "Skipping the flood forecast frames: no observed flood on the server."
+elif ! "$PYTHON" -c 'import requests, numpy, rasterio, shapely' 2>/dev/null; then
+  say "Skipping the flood forecast frames: the Python packages aren't installed (see above)."
+else
+  say "Building the flood forecast replay frames..."
+  "$PYTHON" "$ROOT/floods/frames.py" --server "http://localhost:$API_PORT" || say "Building the frames failed; see above."
 fi
 
 if [ "$(features estimates count)" != 0 ]; then

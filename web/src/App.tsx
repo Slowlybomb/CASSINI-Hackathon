@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KhersonStage, Position, ReplayStep } from './api/types';
+import { loadPrediction } from './api/client';
 import { useServerData } from './api/useServerData';
+import { withoutRealFlood } from './feed/replay';
 import { loadEstimateFiles, loadScenario } from './data/load';
 import { REGION } from './data/region';
 import { mergeEvents, situationAt, type SituationSource } from './data/sources';
-import type { Scenario } from './data/types';
+import type { Scenario, ScenarioFeature } from './data/types';
 import { addPoint, finish, isDrawing, undoPoint, type Draft, type Shape } from './editing/draft';
 import { estimatesSource } from './feed/estimatesSource';
 import { basemapsFor, resolveBasemap, type BasemapId } from './map/basemaps';
@@ -62,6 +64,22 @@ export function App() {
 function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
   const feedSituation = useMemo(() => situationAt(mergeEvents(sources, ALL_TIME), ALL_TIME), [sources]);
   const server = useServerData();
+  // Real flood off: compare the whole AI forecast with nothing observed drawn over it.
+  // Only this dashboard changes; phones keep their view.
+  const [showRealFlood, setShowRealFlood] = useState(true);
+  const predictionFrame = showRealFlood ? null : server.floodReplay.step?.frame ?? null;
+  const [prediction, setPrediction] = useState<{ frame: number; feature: ScenarioFeature | null } | null>(null);
+  useEffect(() => {
+    if (predictionFrame === null || prediction?.frame === predictionFrame) return;
+    let current = true;
+    loadPrediction(predictionFrame).then(
+      (feature) => { if (current) setPrediction({ frame: predictionFrame, feature }); },
+      () => {},  // keep the cut forecast if it can't be loaded
+    );
+    return () => { current = false; };
+  }, [predictionFrame, prediction]);
+  const shownPrediction = prediction && prediction.frame === predictionFrame ? prediction.feature : null;
+
   const situation = useMemo(() => {
     // Flood areas come from the server. While the flood replay runs, the server
     // sends the replay's water and forecast in their place.
@@ -77,8 +95,9 @@ function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
     ));
     const features = new Map([...feedSituation.features, ...exerciseFeatures, ...server.estimates]
       .map((feature) => [feature.id, feature]));
-    return { ...feedSituation, updatedAt, features: [...features.values(), ...floods] };
-  }, [feedSituation, server.floods, server.scenario, server.estimates]);
+    const all = [...features.values(), ...floods];
+    return { ...feedSituation, updatedAt, features: showRealFlood ? all : withoutRealFlood(all, shownPrediction) };
+  }, [feedSituation, server.floods, server.scenario, server.estimates, showRealFlood, shownPrediction]);
 
   const basemaps = useMemo(() => basemapsFor(scenario.manifest), [scenario]);
   const [basemap, setBasemap] = useState(() => basemaps.find((b) => b.id === 'satellite') ?? basemaps[0] ?? null);
@@ -216,6 +235,8 @@ function Dashboard({ scenario, sources, estimatesConfigured }: Loaded) {
         stepping={stepping}
         online={server.connection === 'online'}
         onStep={(step) => void stepFloodReplay(step)}
+        showRealFlood={showRealFlood}
+        onToggleRealFlood={() => setShowRealFlood((shown) => !shown)}
         basemaps={basemaps}
         basemapId={basemap?.id ?? null}
         onBasemap={switchBasemap}

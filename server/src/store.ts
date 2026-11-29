@@ -191,13 +191,16 @@ export class Store {
   }
 
   /** Every frame's time, without its layers. */
-  replayFrameTimes(): Pick<ReplayFrame, 'frame' | 'hoursAfter' | 'at' | 'simulated'>[] {
+  replayFrameTimes(): Pick<ReplayFrame, 'frame' | 'hoursAfter' | 'at' | 'simulated' | 'confidence' | 'coverage' | 'falseAlarm'>[] {
     return (this.db.prepare(`
       SELECT frame, json_extract(body, '$.hoursAfter') AS hoursAfter, json_extract(body, '$.at') AS at,
-        json_extract(body, '$.simulated') AS simulated
+        json_extract(body, '$.simulated') AS simulated, json_extract(body, '$.confidence') AS confidence,
+        json_extract(body, '$.coverage') AS coverage, json_extract(body, '$.falseAlarm') AS falseAlarm
       FROM flood_replay_frames ORDER BY frame
-    `).all() as { frame: number; hoursAfter: number; at: string; simulated: number }[])
-      .map((row) => ({ ...row, simulated: row.simulated === 1 }));
+    `).all() as {
+      frame: number; hoursAfter: number; at: string; simulated: number;
+      confidence: number | null; coverage: number | null; falseAlarm: number | null;
+    }[]).map((row) => ({ ...row, simulated: row.simulated === 1 }));
   }
 
   replayFrame(frame: number): ReplayFrame | null {

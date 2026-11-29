@@ -17,6 +17,12 @@ export interface ReplayFrame {
   at: Date;
   /** False for a frame that is a real observation. */
   simulated: boolean;
+  /** The forecast's own confidence, 0 to 1, known before the reveal. Simulated. */
+  confidence: number | null;
+  /** After the reveal: the share of the observed water the forecast covered. Null before. */
+  coverage: number | null;
+  /** After the reveal: the share of the forecast where no water came. Null before. */
+  falseAlarm: number | null;
 }
 export interface FloodReplay {
   step: ReplayStep | null;

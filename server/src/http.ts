@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAlertService, InvalidAlert, MAX_SMS_LENGTH, maskNumber, type AlertService } from './alerts.ts';
 import { hasWriteKey, isWrite } from './auth.ts';
 import { collection, estimateFeatures, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
-import { REPLAY_FORECAST_ID, REPLAY_WATER_ID, replayFeatures, replaySummary } from './flood-replay.ts';
+import { predictionFeature, REPLAY_FORECAST_ID, REPLAY_WATER_ID, replayFeatures, replaySummary } from './flood-replay.ts';
 import { loadKhersonDemo } from './kherson-demo.ts';
 import type { Changes, Store } from './store.ts';
 import { ESTIMATE_MODELS, INCIDENT_STATUSES, UNPUBLISHED_STATUSES, type EstimateModel, type IncidentStatus } from './types.ts';
@@ -110,6 +110,10 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
     ['PUT', /^\/flood-replay\/frames\/(\d{1,2})$/, async (req, _u, [frame]) => {
       store.putReplayFrame(Number(frame), replayFrameInput(await readJson(req)));
       return ok(replaySummary(store));
+    }],
+    ['GET', /^\/flood-replay\/frames\/(\d{1,2})\/prediction$/, (_r, _u, [frame]) => {
+      if (!store.replayFrame(Number(frame))) throw new HttpError(404, 'No such frame');
+      return ok({ feature: predictionFeature(store, Number(frame)) });
     }],
     ['DELETE', /^\/flood-replay\/frames$/, () => {
       store.clearReplayFrames();

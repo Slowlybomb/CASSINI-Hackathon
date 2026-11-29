@@ -68,6 +68,7 @@ Only the end of the flood is observed: the ICEYE extent of 7 June 2023, 37.2 hou
 
 - **Observed water (simulated, except the last frame).** The water travels from the dam on a 150 m grid: fast along the Dnipro channel and through land the survey shows flooded, eight times slower over dry land. Each frame keeps the part of the surveyed extent the water had reached.
 - **AI forecast (simulated).** The same travel distances, distorted by a smooth field that is different for every frame, so the forecast runs ahead in some reaches and lags in others. It spills up to 160 m past the real water's edge in patches. It covers 76–99% of each frame's water.
+- **Scores per frame.** `confidence`: the forecast's own confidence, 1 minus its average distortion of travel distance where it predicts water (85–92%). `coverage` and `falseAlarm`: measured against the frame's water (coverage 76–99%, false alarm 14–38%). The dashboard shows the confidence with the forecast and the measured scores after the reveal.
 - **Layers sent to the server**, already cut against each other: `observed`, `forecast` (minus the previous frame's water: shown before the reveal) and `remainder` (minus this frame's water: shown after). The map never draws water twice.
 
 ```sh

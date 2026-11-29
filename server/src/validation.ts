@@ -111,14 +111,23 @@ export function replayFrameInput(body: unknown): ReplayFrameInput {
   }
   if (typeof b.simulated !== 'boolean') throw new InvalidInput('simulated must be true or false');
   const layer = (value: unknown) => (value === null || value === undefined ? null : floodGeometry(value));
+  const share = (value: unknown, field: string) => {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'number' && value >= 0 && value <= 1) return value;
+    throw new InvalidInput(`${field} must be a number from 0 to 1, or null`);
+  };
   return {
     hoursAfter: b.hoursAfter,
     at: timestamp(b.at, 'at'),
     simulated: b.simulated,
     attribution: b.attribution === undefined || b.attribution === null ? null : text(b.attribution, 'attribution', 300),
+    confidence: share(b.confidence, 'confidence'),
+    coverage: share(b.coverage, 'coverage'),
+    falseAlarm: share(b.falseAlarm, 'falseAlarm'),
     observed: layer(b.observed),
     forecast: layer(b.forecast),
     remainder: layer(b.remainder),
+    prediction: layer(b.prediction),
   };
 }
 

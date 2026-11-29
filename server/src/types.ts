@@ -126,6 +126,7 @@ export interface ReplayStep {
  * - `observed`: the flood observed at this frame
  * - `forecast`: the AI forecast minus the previous frame's observed flood
  * - `remainder`: the AI forecast minus this frame's observed flood
+ * - `prediction`: the whole AI forecast, for the dashboard's comparison view
  */
 export interface ReplayFrameInput {
   /** Hours after the dam breach. */
@@ -135,9 +136,16 @@ export interface ReplayFrameInput {
   /** False only for a frame that is a real observation rather than a simulation. */
   simulated: boolean;
   attribution: string | null;
+  /** The forecast's own confidence, 0 to 1, known before the reveal. Simulated. */
+  confidence: number | null;
+  /** Measured after the reveal: the share of the observed water the forecast covered, 0 to 1. */
+  coverage: number | null;
+  /** Measured after the reveal: the share of the forecast area where no water was observed, 0 to 1. */
+  falseAlarm: number | null;
   observed: FloodGeometry | null;
   forecast: FloodGeometry | null;
   remainder: FloodGeometry | null;
+  prediction: FloodGeometry | null;
 }
 
 export interface ReplayFrame extends ReplayFrameInput {

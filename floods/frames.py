@@ -23,6 +23,8 @@ the map never draws water twice:
               before this frame is revealed, the water still to come
 - `remainder` the forecast minus this frame's observed flood: shown after the
               reveal, where the forecast was wider than what happened
+- `prediction` the whole forecast, uncut: the dashboard shows it when the real
+              flood is turned off, for comparison
 
 Where the real water went past the forecast, only the real water shows.
 
@@ -169,10 +171,13 @@ def build_frames(final_degrees: BaseGeometry) -> list[dict]:
         reach = float(np.quantile(flooded, frame.flooded))
         observed = final if last else final.intersection(grid.polygons(travel <= reach, grow=CELL_M))
         # The forecast for this frame, made before it was observed.
-        guess = grid.polygons(warped * (1 + 0.08 * grid.noise(index + 1.0)) <= reach * FORECAST_AHEAD, grow=CELL_M / 2)
+        forecast_travel = warped * (1 + 0.08 * grid.noise(index + 1.0))
+        cells = forecast_travel <= reach * FORECAST_AHEAD
+        guess = grid.polygons(cells, grow=CELL_M / 2)
         spill = final.union(final.buffer(FORECAST_SPILL_M).intersection(grid.polygons(grid.noise(index + 7.0) > 0.35)))
         forecast = clean(spill.intersection(guess).buffer(60).buffer(-60))
         observed = clean(observed)
+        hit = forecast.intersection(observed).area
         built.append({
             "frame": index,
             "hoursAfter": round(frame.hours, 2),
@@ -181,12 +186,29 @@ def build_frames(final_degrees: BaseGeometry) -> list[dict]:
             "observed": observed,
             "forecast": clean(forecast.difference(previous_observed)),
             "remainder": clean(forecast.difference(observed)),
+            "prediction": forecast,
+            # The model's own confidence, known before the reveal: 1 minus how far its
+            # travel distances stray from the travel model, on average, where it predicts water.
+            "confidence": confidence(forecast_travel, travel, cells & grid.flooded),
+            # Measured after the reveal.
+            "coverage": round(hit / observed.area, 3) if observed.area else None,
+            "falseAlarm": round(1 - hit / forecast.area, 3) if forecast.area else None,
         })
         previous_observed = observed
+        latest = built[-1]
         print(f"Frame {index}: +{frame.hours:g} h, observed {observed.area / 1e6:.0f} km², "
-              f"forecast {forecast.area / 1e6:.0f} km² ({forecast.intersection(observed).area / max(observed.area, 1):.0%} "
-              f"of the observed flood, {forecast.difference(observed).area / 1e6:.0f} km² beyond it)")
+              f"forecast {forecast.area / 1e6:.0f} km², confidence {latest['confidence']:.0%}, "
+              f"covered {latest['coverage'] or 0:.0%} of the water, false alarm {latest['falseAlarm'] or 0:.0%}")
     return built
+
+
+def confidence(forecast_travel: np.ndarray, travel: np.ndarray, cells: np.ndarray) -> float:
+    """The forecast's confidence: 1 minus its mean relative distortion of travel distance."""
+    usable = cells & np.isfinite(travel) & (travel > 0)
+    if not usable.any():
+        return 0.5
+    distortion = np.abs(forecast_travel[usable] / travel[usable] - 1)
+    return round(float(np.clip(1 - distortion.mean(), 0, 1)), 3)
 
 
 class Grid:
@@ -269,7 +291,7 @@ def iso(time: datetime) -> str:
 # Output
 # ---------------------------------------------------------------------------
 
-LAYERS = ("observed", "forecast", "remainder")
+LAYERS = ("observed", "forecast", "remainder", "prediction")
 HEADERS = {"Content-Type": "application/json", "User-Agent": "SAOL-flood-frames/1.0", "ngrok-skip-browser-warning": "1"}
 
 
@@ -279,6 +301,9 @@ def body_for(frame: dict, attribution: str | None) -> dict:
         "at": frame["at"],
         "simulated": frame["simulated"],
         "attribution": attribution,
+        "confidence": frame["confidence"],
+        "coverage": frame["coverage"],
+        "falseAlarm": frame["falseAlarm"],
         **{layer: geojson(frame[layer]) for layer in LAYERS},
     }
 

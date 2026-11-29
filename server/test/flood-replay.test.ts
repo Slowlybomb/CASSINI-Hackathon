@@ -33,14 +33,18 @@ const square = (lon: number) => {
   return { type: 'Polygon', coordinates: [[[lon, 46.6], [east, 46.6], [east, 46.61], [lon, 46.61], [lon, 46.6]]] };
 };
 
-const frame = (hoursAfter: number, layers: { observed?: number; forecast?: number; remainder?: number }, simulated = true) => ({
+const frame = (hoursAfter: number, layers: { observed?: number; forecast?: number; remainder?: number; prediction?: number }, simulated = true) => ({
   hoursAfter,
   at: new Date(Date.UTC(2023, 5, 5, 23, 50) + hoursAfter * 3_600_000).toISOString().replace('.000', ''),
   simulated,
   attribution: 'Flood extent: UNOSAT / ICEYE, CC BY-SA',
+  confidence: 0.88,
+  coverage: 0.76,
+  falseAlarm: 0.2,
   observed: layers.observed === undefined ? null : square(layers.observed),
   forecast: layers.forecast === undefined ? null : square(layers.forecast),
   remainder: layers.remainder === undefined ? null : square(layers.remainder),
+  prediction: layers.prediction === undefined ? null : square(layers.prediction),
 });
 
 const ids = (collection: { features: { id: string }[] }) => collection.features.map((f) => f.id);
@@ -59,7 +63,7 @@ describe('flood forecast replay', () => {
 
   it('stores frames and lists their times', async () => {
     assert.equal((await call('DELETE', '/flood-replay/frames')).status, 204);
-    await call('PUT', '/flood-replay/frames/0', frame(3, { observed: 32.1, forecast: 32.2, remainder: 32.3 }));
+    await call('PUT', '/flood-replay/frames/0', frame(3, { observed: 32.1, forecast: 32.2, remainder: 32.3, prediction: 32.6 }));
     await call('PUT', '/flood-replay/frames/1', frame(6, { observed: 32.4, forecast: 32.5 }, false));
     const { body } = await call('GET', '/flood-replay');
     assert.equal(body.step, null);
@@ -69,8 +73,20 @@ describe('flood forecast replay', () => {
     assert.deepEqual(ids(updates.floods), [observedFlood]);
   });
 
+  it('serves the whole forecast for comparison, apart from what phones receive', async () => {
+    const { body } = await call('GET', '/flood-replay/frames/0/prediction');
+    assert.equal(body.feature.id, 'flood-replay-prediction');
+    assert.deepEqual(body.feature.geometry, square(32.6));
+    assert.equal(body.feature.properties.estimated, true);
+    assert.equal((await call('GET', '/flood-replay/frames/1/prediction')).body.feature, null, 'no prediction uploaded');
+    assert.equal((await call('GET', '/flood-replay/frames/7/prediction')).status, 404);
+    const updates = (await call('GET', '/updates')).body;
+    assert.ok(!JSON.stringify(updates).includes('flood-replay-prediction'));
+  });
+
   it('rejects bad frames and steps', async () => {
     assert.equal((await call('PUT', '/flood-replay/frames/2', { ...frame(9, {}), hoursAfter: -1 })).status, 400);
+    assert.equal((await call('PUT', '/flood-replay/frames/2', { ...frame(9, {}), confidence: 88 })).status, 400);
     assert.equal((await call('PUT', '/flood-replay/frames/2', { ...frame(9, {}), observed: { type: 'Point', coordinates: [32, 46] } })).status, 400);
     assert.equal((await call('POST', '/flood-replay', { frame: 2, phase: 'forecast' })).status, 400);
     assert.equal((await call('POST', '/flood-replay', { frame: 0, phase: 'later' })).status, 400);
@@ -93,6 +109,11 @@ describe('flood forecast replay', () => {
     assert.ok(updates.deleted.floods.includes(observedFlood), 'the observed flood is hidden');
     assert.ok(updates.deleted.floods.includes('flood-replay-water'));
     assert.deepEqual(updates.floodReplay.step, { frame: 0, phase: 'forecast' });
+    // Confidence is known before the reveal; the measured scores aren't sent yet.
+    assert.equal(forecast.properties.confidence, 0.88);
+    assert.match(forecast.properties.description, /confidence 88% \(simulated\)/);
+    const [first] = updates.floodReplay.frames;
+    assert.deepEqual([first.confidence, first.coverage, first.falseAlarm], [0.88, null, null]);
   });
 
   it('reveals the observed water and keeps only the forecast beyond it', async () => {
@@ -103,6 +124,10 @@ describe('flood forecast replay', () => {
       [['flood-replay-water', square(32.1)]]);
     assert.equal(updates.floods.features[0].properties.simulated, true);
     assert.deepEqual(updates.estimates.features[0].geometry, square(32.3));
+    const [first, second] = updates.floodReplay.frames;
+    assert.deepEqual([first.coverage, first.falseAlarm], [0.76, 0.2], 'measured once revealed');
+    assert.equal(second.coverage, null, 'later frames still hidden');
+    assert.match(updates.estimates.features[0].properties.description, /covered 76% of the observed water/);
   });
 
   it("shows the next forecast over the previous frame's water, and drops an empty layer", async () => {

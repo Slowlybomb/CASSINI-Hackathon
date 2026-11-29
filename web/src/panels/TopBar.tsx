@@ -6,7 +6,7 @@
 
 import type { FloodReplay, ReplayStep } from '../api/types';
 import { formatUtc } from '../data/format';
-import { frameAt, hoursLabel, nextLabel, nextStep, nodeState } from '../feed/replay';
+import { frameAt, hoursLabel, nextLabel, nextStep, nodeState, percent } from '../feed/replay';
 import type { Basemap, BasemapId } from '../map/basemaps';
 
 interface Props {
@@ -20,12 +20,17 @@ interface Props {
   /** False while the server can't be reached. */
   online: boolean;
   onStep(step: ReplayStep | null): void;
+  /** Whether the real (observed) flood is drawn. Off compares the whole AI forecast alone. */
+  showRealFlood: boolean;
+  onToggleRealFlood(): void;
   basemaps: Basemap[];
   basemapId: BasemapId | null;
   onBasemap(id: BasemapId): void;
 }
 
-export function TopBar({ title, updatedAt, simulated, replay, stepping, online, onStep, basemaps, basemapId, onBasemap }: Props) {
+export function TopBar({
+  title, updatedAt, simulated, replay, stepping, online, onStep, showRealFlood, onToggleRealFlood, basemaps, basemapId, onBasemap,
+}: Props) {
   const { step } = replay;
   const next = nextStep(replay);
   const current = step ? frameAt(replay, step.frame) : undefined;
@@ -39,6 +44,7 @@ export function TopBar({ title, updatedAt, simulated, replay, stepping, online, 
             ? <>
                 {step.phase === 'forecast' ? 'AI forecast' : 'Observed'} for {hoursLabel(current)} · {formatUtc(current.at)}
                 {(step.phase === 'forecast' || current.simulated) && <span className="chip chip-simulated">Simulated</span>}
+
               </>
             : <>
                 {updatedAt ? `Data as of ${formatUtc(updatedAt)}` : 'No data yet'}
@@ -60,7 +66,11 @@ export function TopBar({ title, updatedAt, simulated, replay, stepping, online, 
                     aria-current={active ? 'step' : undefined}
                     aria-label={`${hoursLabel(frame)} after the breach${
                       state === 'observed' ? ', observed' : state === 'forecast' ? ', forecast shown' : ''}`}
-                    title={`${formatUtc(frame.at)}${frame.simulated ? ' (simulated)' : ' (observed survey)'}`}
+                    title={[
+                      `${formatUtc(frame.at)}${frame.simulated ? ' (simulated)' : ' (observed survey)'}`,
+                      frame.confidence !== null ? `Forecast confidence ${percent(frame.confidence)}` : '',
+                      frame.coverage !== null ? `Covered ${percent(frame.coverage)} of the water` : '',
+                    ].filter(Boolean).join(' · ')}
                     onClick={() => onStep({ frame: frame.frame, phase: 'forecast' })}
                   >
                     <span className="replay-dot" aria-hidden="true" />
@@ -70,6 +80,22 @@ export function TopBar({ title, updatedAt, simulated, replay, stepping, online, 
               );
             })}
           </ol>
+          {current && step && (current.confidence !== null || step.phase === 'observed') && (
+            <div className="replay-scores">
+              {current.confidence !== null && (
+                <span className="chip chip-estimate" title="The AI forecast's own confidence for this frame, before the reveal (simulated)">
+                  Confidence {percent(current.confidence)}
+                </span>
+              )}
+              {step.phase === 'observed' && current.coverage !== null && (
+                <span className="chip chip-observed"
+                  title="Measured against the observed water: how much of it the forecast covered, and how much of the forecast stayed dry">
+                  Covered {percent(current.coverage)}
+                  {current.falseAlarm !== null && ` · ${percent(current.falseAlarm)} false alarm`}
+                </span>
+              )}
+            </div>
+          )}
           <button className="button-primary" disabled={!online || stepping || !next} onClick={() => onStep(next)}>
             {nextLabel(replay, next)}
           </button>
@@ -83,6 +109,18 @@ export function TopBar({ title, updatedAt, simulated, replay, stepping, online, 
       ) : (
         <p className="replay-empty muted small">No flood forecast frames. Run floods/frames.py to load them.</p>
       )}
+
+      <button
+        className={`button-quiet real-flood-toggle${showRealFlood ? ' is-selected' : ''}`}
+        aria-pressed={showRealFlood}
+        title={showRealFlood
+          ? 'Hide the real flood to compare it with the whole AI forecast (this dashboard only)'
+          : 'Show the real flood again'}
+        onClick={onToggleRealFlood}
+      >
+        <span className="swatch swatch-flood" aria-hidden="true" />
+        Real flood {showRealFlood ? 'on' : 'off'}
+      </button>
 
       {basemaps.length > 0 && (
         <div className="segmented" role="radiogroup" aria-label="Basemap">
