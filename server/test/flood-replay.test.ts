@@ -182,3 +182,75 @@ describe('flood forecast replay', () => {
     }
   });
 });
+
+describe('incidents during the flood replay', () => {
+  const gated = new Store(':memory:');
+  const api = createApi(gated);
+  let url = '';
+  before(async () => {
+    await new Promise<void>((done) => api.listen(0, '127.0.0.1', done));
+    url = `http://127.0.0.1:${(api.address() as AddressInfo).port}/api/v1`;
+  });
+  after(() => {
+    api.closeAllConnections();
+    api.close();
+  });
+  const send = async (method: string, path: string, body?: unknown) => {
+    const response = await fetch(`${url}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  };
+  /** Water from 32.10 east to `east`, 46.60 to 46.61. */
+  const water = (east: number) => ({
+    type: 'Polygon', coordinates: [[[32.1, 46.6], [east, 46.6], [east, 46.61], [32.1, 46.61], [32.1, 46.6]]],
+  });
+  const point = (lon: number) => ({ type: 'Point', coordinates: [lon, 46.605] });
+  const frameWith = (observed: object, hoursAfter: number) => ({
+    hoursAfter, at: '2023-06-06T02:50:00Z', simulated: true, observed, forecast: null, remainder: null,
+  });
+  const titles = (updates: { incidents: { features: { properties: { label: string } }[] } }) =>
+    updates.incidents.features.map((f) => f.properties.label).sort();
+
+  it('shows a suggestion only once the water shown has reached it', async () => {
+    await send('PUT', '/flood-replay/frames/0', frameWith(water(32.11), 3));
+    await send('PUT', '/flood-replay/frames/1', frameWith(water(32.14), 6));
+    const suggestion = (title: string, lon: number) =>
+      send('POST', '/incidents', { type: 'bridge_closed', title, geometry: point(lon), status: 'proposed' });
+    await suggestion('Near the dam', 32.105);       // in the first frame's water
+    await suggestion('Downstream', 32.13);           // reached in the second frame
+    await suggestion('Bridge over the channel', 32.1435); // 270 m from the final water, as close as it gets
+    await suggestion('Far away', 33.0);              // not near the flood at all
+    await send('POST', '/incidents', { type: 'people_trapped', title: 'Reported by hand', geometry: point(32.13) });
+
+    const at = async (step: object) => {
+      const before = (await send('GET', '/health')).revision;
+      await send('POST', '/flood-replay', step);
+      return send('GET', `/updates?proposed=1&since=${before}`);
+    };
+    const first = await at({ frame: 0, phase: 'forecast' });
+    assert.deepEqual(titles(first), ['Far away', 'Reported by hand'], 'no water yet');
+    assert.equal(first.deleted.incidents.length, 3);
+
+    assert.deepEqual(titles(await at({ frame: 0, phase: 'observed' })), ['Far away', 'Near the dam', 'Reported by hand']);
+    assert.deepEqual(titles(await at({ frame: 1, phase: 'forecast' })), ['Far away', 'Near the dam', 'Reported by hand'],
+      'the forecast alone reveals nothing');
+    assert.deepEqual(titles(await at({ frame: 1, phase: 'observed' })),
+      ['Bridge over the channel', 'Downstream', 'Far away', 'Near the dam', 'Reported by hand']);
+  });
+
+  it('hides a suggestion that changes before the water reaches it, and shows all when the replay ends', async () => {
+    await send('POST', '/flood-replay', { frame: 0, phase: 'observed' });
+    const before = (await send('GET', '/health')).revision;
+    const downstream = (await send('GET', '/incidents?status=all')).features.find(
+      (f: { properties: { label: string } }) => f.properties.label === 'Downstream');
+    await send('PATCH', `/incidents/${downstream.id}`, { severity: 'high' });
+    const updates = await send('GET', `/updates?proposed=1&since=${before}`);
+    assert.deepEqual(titles(updates), []);
+    assert.ok(updates.deleted.incidents.includes(downstream.id));
+
+    const ended = await send('GET', `/updates?proposed=1&since=${(await send('GET', '/health')).revision}`);
+    assert.deepEqual(titles(ended), []);
+    await send('POST', '/flood-replay', { step: null });
+    assert.equal(titles(await send('GET', '/updates?proposed=1')).length, 5);
+  });
+});

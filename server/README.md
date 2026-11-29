@@ -148,7 +148,9 @@ While a step is shown, `/updates` sends the replay's two layers **in place of** 
 | `flood-replay-water` | `floods`, `kind: "flood"` | The water observed at the frame (before the reveal: at the previous frame). `simulated: true` except for the survey frame. |
 | `flood-replay-forecast` | `estimates`, `kind: "flood"`, `estimated: true`, `simulated: true` | Before the reveal: the forecast for the frame, without water already shown. After: the forecast beyond the observed water. Left out when empty. |
 
-Both carry `observedAt` (the frame's time), `updatedAt` (when the step changed) and `replayFrame`. The forecast also carries `confidence` (0 to 1), and its `description` states it and, after the reveal, how much of the water it covered. In `floodReplay.frames`, `confidence` is always sent; `coverage` and `falseAlarm` only for frames already revealed, so the dashboard can't show the answer early. Ending the replay deletes both and sends the observed flood areas and estimates again. Every `/updates` response includes `floodReplay` with the step and frame times. `GET /floods` and `GET /estimates` always return the real records. Don't run the Kherson exercise at the same time: its archive flood outline would show alongside the replay.
+Both carry `observedAt` (the frame's time), `updatedAt` (when the step changed) and `replayFrame`. The forecast also carries `confidence` (0 to 1), and its `description` states it and, after the reveal, how much of the water it covered. In `floodReplay.frames`, `confidence` is always sent; `coverage` and `falseAlarm` only for frames already revealed, so the dashboard can't show the answer early. Ending the replay deletes both and sends the observed flood areas and estimates again. Every `/updates` response includes `floodReplay` with the step and frame times. `GET /floods` and `GET /estimates` always return the real records. **Incidents follow the water.** While the replay runs, automatic suggestions (incidents created as `proposed`, such as the bridges from `floods/bridges.py`, whether confirmed since or not) appear only once the water shown has reached them, and are listed in `deleted.incidents` until then. A bridge is stored as a point but was judged on its whole length, so the rule is relative: a suggestion is reached at the first frame whose water comes within 150 m of as close as the final flood gets to it. Suggestions more than 2 km from the final flood, and incidents entered by hand, always show. When the replay ends, every incident is sent again. On the Kakhovka data the 19 bridges appear 0, 1, 2, 4, 11, 16 and 19 at a time across the steps.
+
+Don't run the Kherson exercise at the same time: its archive flood outline would show alongside the replay.
 
 ### Kherson exercise
 
@@ -210,6 +212,7 @@ src/
   senders/       vonage.ts: sends SMS through Vonage
   advertise.ts   announces the server to phones with Bonjour
   flood-replay.ts  the flood forecast replay's layers for /updates
+  flood-arrival.ts when the replay's water reaches each automatic incident suggestion
   import-floods.ts  loads flood outlines from a GeoJSON file
   http.ts        routes, request handling, event stream
   store.ts       SQLite schema, reads and writes, change tracking

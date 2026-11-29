@@ -51,6 +51,7 @@ python floods/bridges.py --include-minor     # also farm tracks and service road
 
 - **Grouping:** same-named pieces within 250 m count as one bridge. OpenStreetMap maps carriageways separately, and leaves gaps where spans are missing.
 - **Reruns:** every run starts afresh. It removes the bridge incidents earlier runs filed, whether still proposed, confirmed or resolved, and proposes every affected bridge again, so they all come up for review each time. Incidents people added by hand are never touched. Each proposal records its OpenStreetMap ways (`osm:way/…`).
+- **During the flood forecast replay:** each suggestion appears only once the replay's water has reached it (see [the server](../server/README.md#flood-forecast-replay)).
 - **Between demos:** no rerun is needed. Every time the server starts, it puts all the suggestions back up for review, including confirmed and dismissed ones.
 - **Limits:** this shows where water was, not damage. A bridge can stand in floodwater or fail without water around it. OpenStreetMap may also list bridges that no longer exist: on the Kakhovka data, the Antonivskyi and Darivka bridges, destroyed in 2022, come up as flooded. Every proposal says this in its description.
 

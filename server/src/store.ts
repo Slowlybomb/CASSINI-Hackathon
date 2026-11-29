@@ -111,7 +111,7 @@ interface RefugeRow {
 interface IncidentRow {
   id: string; type: string; severity: string; status: string; title: string; description: string;
   geometry: string; reported_at: string; created_at: string; updated_at: string;
-  deleted_at: string | null; revision: number;
+  deleted_at: string | null; revision: number; suggested: number;
 }
 
 interface FloodAreaRow {
@@ -213,6 +213,7 @@ export class Store {
     const { step } = this.floodReplay();
     this.write((revision) => {
       this.db.prepare('INSERT OR REPLACE INTO flood_replay_frames (frame, body) VALUES (?, ?)').run(frame, JSON.stringify(input));
+      this.markFrames(revision);
       if (step) this.markReplay(revision, step);
     });
   }
@@ -222,8 +223,19 @@ export class Store {
     const { step } = this.floodReplay();
     this.write((revision) => {
       this.db.exec('DELETE FROM flood_replay_frames');
+      this.markFrames(revision);
       if (step) this.markReplay(revision, null);
     });
+  }
+
+  /** Revision of the last change to the frames, for caching what is derived from them. */
+  replayFramesRevision(): number {
+    return (this.db.prepare(`SELECT value FROM meta WHERE key = 'flood_replay_frames_revision'`).get() as { value: number } | undefined)
+      ?.value ?? 0;
+  }
+
+  private markFrames(revision: number): void {
+    this.db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('flood_replay_frames_revision', ?)`).run(revision);
   }
 
   private markReplay(revision: number, step: ReplayStep | null): void {
@@ -525,6 +537,7 @@ function toIncident(row: IncidentRow): Incident {
     description: row.description,
     geometry: JSON.parse(row.geometry),
     reportedAt: row.reported_at,
+    suggested: row.suggested === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,

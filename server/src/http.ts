@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAlertService, InvalidAlert, MAX_SMS_LENGTH, maskNumber, type AlertService } from './alerts.ts';
 import { hasWriteKey, isWrite } from './auth.ts';
 import { collection, estimateFeatures, floodAreaFeature, incidentFeature, refugeFeature } from './geojson.ts';
+import { incidentReached } from './flood-arrival.ts';
 import { predictionFeature, REPLAY_FORECAST_ID, REPLAY_WATER_ID, replayFeatures, replaySummary } from './flood-replay.ts';
 import { loadKhersonDemo } from './kherson-demo.ts';
 import type { Changes, Store } from './store.ts';
@@ -142,11 +143,11 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
       const scenario = demo && replay.revision > since ? demo.featuresFor[replay.stage] : null;
       const scenarioIds = new Set(scenario?.map((feature) => feature.id));
       const shown = floodLayers(changes, since);
+      const incidents = incidentLayers(changes, since, withProposals);
       return ok({
         revision: changes.revision,
         refuges: collection(changes.refuges.filter((r) => !r.deletedAt).map(refugeFeature)),
-        incidents: collection(changes.incidents
-          .filter((i) => !i.deletedAt && (withProposals || !UNPUBLISHED_STATUSES.includes(i.status))).map(incidentFeature)),
+        incidents: collection(incidents.shown.map(incidentFeature)),
         floods: collection(shown.floods),
         estimates: collection(shown.estimates),
         floodReplay: replaySummary(store),
@@ -154,7 +155,7 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
         ...(scenario ? { scenario: collection(scenario) } : {}),
         deleted: {
           refuges: changes.refuges.filter((r) => r.deletedAt).map((r) => r.id),
-          incidents: changes.incidents.filter((i) => i.deletedAt).map((i) => i.id),
+          incidents: incidents.deleted,
           floods: shown.deletedFloods,
           estimates: shown.deletedEstimates,
           ...(demo && scenario ? { scenario: demo.ids.filter((id) => !scenarioIds.has(id)) } : {}),
@@ -188,6 +189,26 @@ export function createApi(store: Store, options: ApiOptions = {}): Server {
     // "call" for a simulated call.
     ['GET', /^\/events$/, () => ({ stream: true })],
   ];
+
+  /**
+   * Incidents for /updates. While the flood replay runs, automatic suggestions
+   * (e.g. bridges the flood reached) show only once the water shown has reached
+   * them, and are listed as deleted until then. Incidents entered by hand always show.
+   */
+  function incidentLayers(changes: Changes, since: number, withProposals: boolean) {
+    const replay = store.floodReplay();
+    const replayChanged = replay.revision > since;
+    const sendable = (replayChanged ? store.listIncidents('all') : changes.incidents.filter((i) => !i.deletedAt))
+      .filter((i) => withProposals || !UNPUBLISHED_STATUSES.includes(i.status));
+    const deleted = changes.incidents.filter((i) => i.deletedAt).map((i) => i.id);
+    const { step } = replay;
+    if (!step) return { shown: sendable, deleted };
+    // The water shown: this frame's once revealed, otherwise the previous frame's (-1: none yet).
+    const waterFrame = step.phase === 'observed' ? step.frame : step.frame - 1;
+    const shown = sendable.filter((i) => incidentReached(store, i, waterFrame));
+    const hidden = sendable.filter((i) => !shown.includes(i));
+    return { shown, deleted: [...deleted, ...hidden.map((i) => i.id)] };
+  }
 
   /**
    * Flood areas and estimates for /updates. While the flood replay runs, its two

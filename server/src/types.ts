@@ -62,6 +62,8 @@ export interface Incident extends RecordMeta {
   geometry: IncidentGeometry;
   /** When the incident was reported. Defaults to the time it was created. */
   reportedAt: string;
+  /** Created as an automatic suggestion (e.g. a bridge the flood reached), whatever review made of it. */
+  suggested: boolean;
 }
 
 /** Geometry a flood area can have: one area, or several separate areas. */

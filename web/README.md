@@ -39,6 +39,8 @@ Next to the timeline, **Confidence** is the forecast's own confidence for the fr
 
 **Real flood on / off** hides the observed water on this dashboard only, and shows the whole AI forecast for the frame instead of the part beyond the water, to compare the two. Phones keep the normal view.
 
+Bridge suggestions and other automatic incidents appear, on the map, in **To review** and on phones, only once the water shown has reached them. Incidents you add by hand always show.
+
 The button then moves to the next frame's forecast. **End replay** shows the full observed flood again. Phones follow every step: the server sends the replay's layers in place of the observed flood and the model estimates.
 
 Only the last frame is observed. The earlier frames and every forecast are **simulated** from that survey by [`floods/frames.py`](../floods/README.md#flood-forecast-frames-framespy), and the top bar says so. Changing the step needs the authority key.
