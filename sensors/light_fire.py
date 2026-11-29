@@ -75,9 +75,9 @@ def main() -> int:
         lines = keyboard() if args.test else arduino(args.port, args.baud)
         last_report = -float("inf")
         for line in lines:
+            if line:
+                print(f"Arduino: {line}")
             if TRIGGER not in line.upper():
-                if line:
-                    print(f"Arduino: {line}")
                 continue
             if time.monotonic() - last_report < args.cooldown:
                 continue
