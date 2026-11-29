@@ -12,12 +12,15 @@ This folder holds SAOL's models for mapping burned land and floodwater from sate
 | `water_s2` | `models/` ✅ | water on land | Sentinel-2 false colour, 10 m | Emilia-Romagna flood, May 2023 (EMSR659) | flood F1 **0.65** (before/after change) |
 | `water_s2_v2` | `models/` ✅ | water on land | Sentinel-2 6 bands + MNDWI + NDWI | same flood | flood F1 0.60 (precision 0.85, recall 0.47) |
 | **`water_s2` + `water_s2_v2` averaged** | `flood_ensemble.py` ⭐ | **flooded land** | Sentinel-2 6-band, before + after | same flood | **flood F1 0.69** (precision 0.76, recall 0.62) |
+| **Prithvi flood** (NASA/IBM, fine-tuned by SAOL) | `prithvi/` ⭐ | **flooded land** | Sentinel-2 6-band, before + after | same flood | **flood F1 0.69** (precision 0.80, recall 0.60), false-alarm filters on |
+| **Prithvi burn scar** (NASA/IBM) | `prithvi/` ⭐ | **burnt area** | Sentinel-2 6-band after the fire, 30 m | West Spain (EMSR837): Villablino, Odollo; Rhodes, Evros | burnt F1 **0.78**, **0.92**; 0.94, 0.91 (never trained on European fires) |
 | `bridges` | `models_experimental/` 🧪 | bridge intact / destroyed | 0.5 m RGB chip | 17 real bridges, Derna, Libya, 2023 (EMSR696) | destroyed F1 **0.00**: demo only |
 
 F1 runs from 0 to 1: 1 is a perfect match with the official map, 0 means nothing was matched.
 
 - **Fire.** Healthy vegetation reflects strongly in near-infrared (B08). Burnt ground reflects strongly in short-wave infrared (B12). Burn scars therefore stand out in the false-colour image. The model was trained on the Rhodes and Evros (Greece) 2023 fires.
 - **Water / flood.** Water absorbs infrared, so it appears dark. Running the model on a before image and an after image gives the flood as *water now that was land before*. It needs a cloud-free image taken while the water is still present. `water_s2` was trained on Kakhovka (Ukraine) 2023, with UNOSAT labels. `water_s2_v2` adds the Slovenia 2023 and Evros (Greece) 2026 floods, with Croatia 2024 for validation (all Copernicus EMS), and uses all 6 bands and water indices. It is more precise but finds less of the flood. Averaging the two models gives the best result.
+- **Prithvi** ([prithvi/README.md](prithvi/README.md)). Both models are built on Prithvi-EO-1.0-100M, the NASA/IBM Earth-observation foundation model, and are scored on whole scenes. On the same whole-scene tests they match the models above: Villablino burnt F1 0.78 (`fire_s2` 0.78), Odollo 0.92 (`fire_s2` 0.91), Emilia-Romagna flood F1 0.69 (ensemble 0.68 with the same filters). They were trained on many more places, so they are the safer choice for regions SAOL has not seen. They need PyTorch, and they download their weights on first use.
 - **Bridges.** Trained on 513 real intact bridges and 513 **synthetic** destroyed copies, with a deck section removed. It works on synthetic examples but did not detect real flood-destroyed bridges, so synthetic damage did not transfer to the real case. Use it for demonstration only.
 - **Building damage** (not included). Training on Copernicus EMS building damage grades did not work, because the labels are points, not footprints. The next step is building outlines joined with the grades.
 
