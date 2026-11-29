@@ -33,6 +33,8 @@ Use a monochrome palette: a near-black overlay surface `#0E0E0E` at about 92% op
 | Burnt land | Translucent dark red `#B3261E` fill with an `#E0573F` outline, with a **Burnt land · observed** (or **· simulated**) legend chip. |
 | Fire forecast | Faint orange `#FF9F1C` fill and outline, with a **Fire forecast (AI)** legend chip. |
 
+Under the header, show one **Map key** chip (a colour square per hazard layer on the map) next to **How it works**, both at least 44 points tall. The key opens as a sheet with each layer's name, whether it is observed or simulated, and its date. Keep the credit line to one line; tapping it shows every credit. The bottom summary lists only what is present, e.g. **Flood · Fire · 2 AI forecasts**.
+
 Give point markers a white outline so they read on satellite imagery. Markers that just changed pulse.
 
 Keep map marks readable over both road maps and satellite imagery. Pair each color with a symbol, line treatment, or text. Support at least 44 × 44 logical pixels for touch targets, keep controls inside the system safe areas, and expose the data status and new updates to VoiceOver.

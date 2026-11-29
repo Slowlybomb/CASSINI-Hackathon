@@ -729,12 +729,13 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
       _ when _visible.isNotEmpty => (
         'Refuges and hazards',
         [
-          plural(open, 'open refuge'),
-          plural(incidents, 'incident'),
-          if (floods > 0) plural(floods, 'flood area'),
-          if (fires > 0) plural(fires, 'burned area'),
-          if (estimates > 0) plural(estimates, 'estimate'),
-        ].join(' · '),
+          // The heading already says when no refuge is open.
+          if (open > 0) plural(open, 'open refuge'),
+          if (incidents > 0) plural(incidents, 'incident'),
+          if (floods > 0) 'Flood',
+          if (fires > 0) 'Fire',
+          if (estimates > 0) plural(estimates, 'AI forecast'),
+        ].join(' · ').ifEmpty('No hazards reported'),
         null,
       ),
       _ when sync.snapshot.syncedAt != null => (
@@ -1066,4 +1067,8 @@ class _RouteState {
   /// The route; null when none exists (or while the first search runs).
   final MapFeature? route;
   final bool pending;
+}
+
+extension on String {
+  String ifEmpty(String fallback) => isEmpty ? fallback : this;
 }

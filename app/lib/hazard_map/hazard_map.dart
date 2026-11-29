@@ -149,6 +149,7 @@ class _HazardMapState extends State<HazardMap>
   List<double> _drawLengths = const [];
   bool _drawSending = false;
   bool _hideActiveRoute = false;
+  bool _creditsExpanded = false;
   bool _drawingRoute = false;
 
   /// Basemaps that failed to open in this session.
@@ -989,7 +990,7 @@ class _HazardMapState extends State<HazardMap>
         borderRadius: BorderRadius.circular(8),
         onTap: widget.onHowItWorks,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
+          constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
@@ -1013,73 +1014,182 @@ class _HazardMapState extends State<HazardMap>
     ),
   );
 
-  Widget _legend(
-    BuildContext context, {
-    bool estimates = false,
-    String kind = 'flood',
-  }) {
-    final feature = widget.features
-        .where(
-          (f) =>
-              f.estimated == estimates &&
-              (kind == 'fire' ? f.kind == 'fire' : f.kind != 'fire') &&
-              (estimates || f.kind == kind),
-        )
-        .firstOrNull;
-    if (feature == null) return const SizedBox.shrink();
-    final observed = feature.observedAt;
-    final when = observed == null
-        ? ''
-        : ' · ${MaterialLocalizations.of(context).formatShortDate(observed)}';
-    final fire = feature.kind == 'fire';
-    final label = feature.estimated
-        ? (fire ? 'Fire forecast (AI)' : 'Flood forecast (AI)')
-        : feature.simulated == true
-        ? (fire ? 'Burnt land · simulated' : 'Flood water · simulated')
-        : feature.simulated == false
-        ? (fire ? 'Burnt land · observed' : 'Flood water · observed')
-        : (fire ? 'Burnt land' : 'Flood water');
-    final (fill, outline) = switch ((feature.estimated, fire)) {
-      (true, true) => (_fireForecastFill, _fireForecast),
-      (true, false) => (const Color(0x44C8A2FF), const Color(0xFFC8A2FF)),
-      (false, true) => (_burntFill, _burnt),
-      (false, false) => (const Color(0x992265A4), const Color(0xFF4D8FD1)),
-    };
+  /// The hazard layers on the map, each with a feature to show its details: flood
+  /// water, flood forecast, burnt land, fire forecast. Empty kinds are left out.
+  List<_LegendEntry> _legendEntries() {
+    MapFeature? first(bool Function(MapFeature) test) =>
+        widget.features.where(test).firstOrNull;
+    final entries = <_LegendEntry>[];
+    void add(MapFeature? feature, String label, Color fill, Color outline) {
+      if (feature != null) entries.add((feature, label, fill, outline));
+    }
+
+    add(
+      first((f) => f.kind == 'flood' && !f.estimated),
+      'Flood water',
+      const Color(0x992265A4),
+      const Color(0xFF4D8FD1),
+    );
+    add(
+      first((f) => f.estimated && f.kind != 'fire'),
+      'Flood forecast (AI)',
+      const Color(0x44C8A2FF),
+      const Color(0xFFC8A2FF),
+    );
+    add(
+      first((f) => f.kind == 'fire' && !f.estimated),
+      'Burnt land',
+      _burntFill,
+      _burnt,
+    );
+    add(
+      first((f) => f.kind == 'fire' && f.estimated),
+      'Fire forecast (AI)',
+      _fireForecastFill,
+      _fireForecast,
+    );
+    return entries;
+  }
+
+  static Widget _swatch(Color fill, Color outline) => Container(
+    width: 14,
+    height: 10,
+    decoration: BoxDecoration(
+      color: fill,
+      border: Border.all(color: outline),
+      borderRadius: BorderRadius.circular(2),
+    ),
+  );
+
+  /// One chip for all hazard layers: their colours and "Map key". Tapping it
+  /// opens the key with each layer's name, date and source.
+  Widget _mapKeyChip(BuildContext context) {
+    final entries = _legendEntries();
+    if (entries.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 6),
-      child: Material(
-        color: const Color(0xE60E0E0E),
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
+      child: Semantics(
+        button: true,
+        label: 'Map key: ${entries.map((e) => e.$2).join(', ')}',
+        excludeSemantics: true,
+        child: Material(
+          color: const Color(0xE60E0E0E),
           borderRadius: BorderRadius.circular(8),
-          onTap: () => widget.onFeatureSelected(feature),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 14,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: fill,
-                      border: Border.all(color: outline),
-                      borderRadius: BorderRadius.circular(2),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _showMapKey(context, entries),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final (_, _, fill, outline) in entries) ...[
+                      _swatch(fill, outline),
+                      const SizedBox(width: 4),
+                    ],
+                    const SizedBox(width: 2),
+                    Text(
+                      'Map key',
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '$label$when',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  void _showMapKey(BuildContext context, List<_LegendEntry> entries) {
+    final localizations = MaterialLocalizations.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      backgroundColor: const Color(0xFF111111),
+      builder: (sheet) {
+        final theme = Theme.of(sheet);
+        final muted = theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        );
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 6),
+                  child: Text('Map key', style: theme.textTheme.titleMedium),
+                ),
+                for (final (feature, label, fill, outline) in entries)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      widget.onFeatureSelected(feature);
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 52),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            _swatch(fill, outline),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    label,
+                                    style: theme.textTheme.bodyMedium,
+                                  ),
+                                  Text(
+                                    [
+                                      if (feature.estimated)
+                                        'Where it is expected next'
+                                      else if (feature.simulated == true)
+                                        'Simulated'
+                                      else if (feature.simulated == false)
+                                        'Observed by satellite',
+                                      if (feature.observedAt != null)
+                                        localizations.formatShortDate(
+                                          feature.observedAt!.toUtc(),
+                                        ),
+                                    ].join(' · '),
+                                    style: muted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+                  child: Text(
+                    'Forecasts are decision support. Follow official '
+                    'emergency instructions.',
+                    style: muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1097,20 +1207,28 @@ class _HazardMapState extends State<HazardMap>
       }.where((credit) => !alreadyCredited(credit)),
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: const Color(0xA60A0A0A),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        parts.join(' · '),
-        textAlign: TextAlign.right,
-        textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
-        style: const TextStyle(
-          fontSize: 9,
-          height: 1.25,
-          color: Color(0xE6F2F2F2),
+    // One line; tap to read every credit.
+    return GestureDetector(
+      onTap: () => setState(() => _creditsExpanded = !_creditsExpanded),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        decoration: BoxDecoration(
+          color: const Color(0xA60A0A0A),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          parts.join(' · '),
+          maxLines: _creditsExpanded ? null : 1,
+          overflow: _creditsExpanded ? null : TextOverflow.ellipsis,
+          textAlign: TextAlign.right,
+          textScaler: MediaQuery.textScalerOf(
+            context,
+          ).clamp(maxScaleFactor: 1.2),
+          style: const TextStyle(
+            fontSize: 9,
+            height: 1.25,
+            color: Color(0xE6F2F2F2),
+          ),
         ),
       ),
     );
@@ -1409,13 +1527,7 @@ class _HazardMapState extends State<HazardMap>
                 alignment: Alignment.centerLeft,
                 child: Wrap(
                   spacing: 6,
-                  children: [
-                    _legend(context),
-                    _legend(context, estimates: true),
-                    _legend(context, kind: 'fire'),
-                    _legend(context, kind: 'fire', estimates: true),
-                    _howItWorksChip(context),
-                  ],
+                  children: [_mapKeyChip(context), _howItWorksChip(context)],
                 ),
               ),
             ],
@@ -1556,3 +1668,6 @@ class _LocationDotState extends State<_LocationDot>
     ],
   );
 }
+
+/// A map key row: a feature to show, its name, and its swatch colours.
+typedef _LegendEntry = (MapFeature, String, Color, Color);

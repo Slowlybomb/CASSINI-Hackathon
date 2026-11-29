@@ -14,7 +14,8 @@ SAOL is a Flutter iPhone app that shows refuges, incidents, flood areas and fire
 | **Purple areas** | Flood estimates and forecasts from the server (AI): flooded land detected on satellite images, or where the flood replay's forecast expects water. Tap for the imagery date and model source. The phone keeps these estimates available offline. |
 | **Dark red areas** | Burnt land: the Oleshky Sands fire of 6 to 8 June 2023, mapped from Sentinel-2. During the replay, steps before 8 June are **simulated**; the details say so. After the replay, the full burnt area by 8 June stays on the map. |
 | **Orange areas** | Fire forecast (AI): where the spread model expects the fire next, during the replay. |
-| **Legend chips** | One per layer on the map, in plain words: **Flood water · observed / simulated**, **Flood forecast (AI)**, **Burnt land · observed / simulated**, **Fire forecast (AI)**, with the date. Tap a chip for its details. |
+| **Map key** | One chip with a colour square for each hazard layer on the map. Tap it for the key: **Flood water**, **Flood forecast (AI)**, **Burnt land**, **Fire forecast (AI)**, each marked observed or simulated, with its date. Tap a row for that layer's details and source. |
+| **Credit line** | One line of map and data credits above the bottom panel; tap it to read them all. |
 | **Fire warning** | When the phone is within 2 km of burnt land or the fire forecast: **Mapped fire area · 1.2 km away**, or **Location is inside a mapped fire area**. |
 | **New update banner** | Appears when the server reports a change; the changed markers pulse. |
 | **Show route** | Frames the suggested route to the displayed refuge when the server provides one. |
