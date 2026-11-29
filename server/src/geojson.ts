@@ -16,6 +16,7 @@ const INCIDENT_LABELS: Record<IncidentType, string> = {
   flooded_road: 'Flooded road',
   people_trapped: 'People trapped',
   evacuation_needed: 'Evacuation needed',
+  fire_start: 'Fire start',
   other: 'Incident',
 };
 

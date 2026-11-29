@@ -69,7 +69,10 @@ export function incidentMarker(incident: Incident, selected: boolean): HTMLEleme
   element.setAttribute('aria-label', `${INCIDENT_TYPE_LABELS[incident.type]}: ${incident.title}, ${incident.severity}`);
   element.title = `${incident.title} (${capitalise(incident.severity)}) · drag to move`;
   const isClosure = incident.type === 'road_closure' || incident.type === 'bridge_closed';
-  element.innerHTML = `${isClosure ? ICONS.closure : ICONS.warning}<span class="marker-chip">${escapeHtml(incident.title)}</span>`;
+  const isFireStart = incident.type === 'fire_start';  // drawn like the fire replay's ignition points
+  if (isFireStart) element.classList.add('marker-ignition');
+  const icon = isFireStart ? ICONS.ignition : isClosure ? ICONS.closure : ICONS.warning;
+  element.innerHTML = `${icon}<span class="marker-chip">${escapeHtml(incident.title)}</span>`;
   return element;
 }
 

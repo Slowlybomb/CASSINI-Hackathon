@@ -926,6 +926,8 @@ always paired with a text chip. */
 .marker-incident.severity-high svg { fill: #d9822b; }
 .marker-incident.severity-critical svg { fill: #ae3327; }
 .marker-incident { cursor: grab; }
+/* A fire start reported as an incident (e.g. by a field sensor) keeps the flame colour. */
+.marker-incident.marker-ignition svg { fill: var(--fire-forecast); }
 
 .marker-draft svg {
   fill: #ffffff;

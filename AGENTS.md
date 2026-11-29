@@ -13,6 +13,7 @@ This guidance applies across the repository.
 - [server/](server/) is the SAOL API and SQLite database for refuges and incidents, used by the dashboard and the phone app. It runs TypeScript directly on Node.js 24 or later. Run `npm test` and `npm run typecheck` from `server/` for server changes, and update its README when the API changes.
 - [floods/](floods/) fetches the observed Kakhovka flood extent from UNOSAT and loads it into the server (`python floods/fetch.py`). Python dependencies are in the root `requirements.txt`.
 - [fires/](fires/) builds the fire forecast replay (Oleshky Sands, June 2023) from Sentinel-2, ERA5 and EFFIS and loads it into the server (`python fires/frames.py`). It needs `ml/requirements.txt` and Copernicus credentials for the first download. Run `python -m unittest fires/test_spread.py` for spread model changes.
+- [sensors/](sensors/) turns the demo Arduino light sensor, plugged into the Mac by USB, into Fire start incidents on the map (`python sensors/light_fire.py`, or `--test` without an Arduino).
 
 ## Development rules
 

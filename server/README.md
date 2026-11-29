@@ -75,7 +75,7 @@ Base path: `/api/v1`. Responses use the shared GeoJSON feature format from [app/
 Allowed values:
 
 - Refuge `status`: `open` (default), `full`, `closed`.
-- Incident `type`: `road_closure`, `bridge_closed`, `flooded_road`, `people_trapped`, `evacuation_needed`, `other`.
+- Incident `type`: `road_closure`, `bridge_closed`, `flooded_road`, `people_trapped`, `evacuation_needed`, `fire_start`, `other`. `fire_start` is where a fire began; the dashboard draws it with the flame marker. [`sensors/`](../sensors/README.md) files them from the demo light sensor.
 - `severity`: `low`, `medium` (default), `high`, `critical`.
 - Incident `status`: `active` (default), `resolved`, or `proposed` when created. A **proposal** is a suggestion made automatically (e.g. by `floods/bridges.py`). An authority confirms it (`active` or `resolved`) or rejects it (`dismissed`); it can't be set back to `proposed` through the API. `/updates` and `GET /incidents` leave out `proposed` and `dismissed`, so phones never see them; the dashboard asks for them with `/updates?proposed=1`.
 - **Every server start puts all suggestions back to `proposed`**, whether they were confirmed, resolved or dismissed, so each run of a demo starts with them up for review. Incidents created any other way are left alone.
