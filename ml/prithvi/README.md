@@ -14,8 +14,9 @@ Both run on free Copernicus Sentinel-2 images.
 pip install -r ml/prithvi/requirements.txt
 ```
 
-The model weights (1.2 GB each) are **not stored in git**. They download automatically from Hugging Face the first time a model is used,
-into `ml/prithvi/weights/` (ignored by git). Set `SAOL_PRITHVI_WEIGHTS=/some/folder` to keep them elsewhere.
+The model weights are **not stored in git**. They download automatically the first time a model is used, into `ml/prithvi/weights/`
+(ignored by git): the flood weights (390 MB) from this repo's release
+[prithvi-models-v1](https://github.com/Slowlybomb/CASSINI-Hackathon/releases/tag/prithvi-models-v1), the fire weights (1.2 GB) from NASA/IBM on Hugging Face. Set `SAOL_PRITHVI_WEIGHTS=/some/folder` to keep them elsewhere.
 A GPU (CUDA) is used when available; it also runs on CPU, but more slowly (about a minute per 15 x 15 km image).
 
 ## Use it from the app (Python)
@@ -53,7 +54,7 @@ The after image is aligned to the before image automatically. Pick cloud-free im
 
 ## How it works
 
-- **Flood**: the NASA/IBM flood model (fine-tuned on the Sen1Floods11 dataset, 11 flood events on 6 continents) marks water in each image.
+- **Flood**: the NASA/IBM flood model (fine-tuned on the Sen1Floods11 dataset, 11 flood events on 6 continents, then further by SAOL on our flood events) marks water in each image.
   Flood = water in the after image that was not water before. False-alarm filters then remove detections that do not look like new water
   (MNDWI index), pixels at no-data edges, single-pixel speckle and patches smaller than 0.5 ha.
 - **Fire**: the NASA/IBM burn-scar model marks burnt land in the after-fire image, at 30 m (the resolution it was trained on).
@@ -62,7 +63,7 @@ The after image is aligned to the before image automatically. Pick cloud-free im
 
 | Test | Score |
 |---|---|
-| Flood: Emilia-Romagna, Italy, May 2023 | F1 0.67 (precision 0.82, recall 0.57) |
+| Flood: Emilia-Romagna, Italy, May 2023 | F1 0.69 (precision 0.80, recall 0.60) |
 | Flood: false alarms on 5 scenes with no flood | 0.07 km² in total |
 | Fire: Rhodes, Greece 2023 | F1 0.94 (found 140 km², official 140 km²) |
 | Fire: Odollo, Spain 2025 | F1 0.92 |
@@ -72,8 +73,9 @@ The after image is aligned to the before image automatically. Pick cloud-free im
 F1 runs from 0 to 1, where 1 means a perfect match with the official map. The flood score counts only newly flooded land, which is harder
 than counting all water. NASA/IBM report IoU 0.80 for water on their own test set, and IoU 0.73 for burn scars.
 
-A version fine-tuned on SAOL's own flood events scored F1 0.69 on the same Italy test. Its weights (about 400 MB) are too large for GitHub;
-ask Ady for the file and pass it with `--weights` or `FloodModel(weights="path/to/prithvi_flood_finetuned.pt")`.
+`FloodModel` uses SAOL's **fine-tuned** flood weights by default: the NASA/IBM flood model trained further on our own flood events
+(Kakhovka, Slovenia, Derna, plus no-flood scenes). On the Italy test that gives F1 0.69, against 0.67 for the original, and half the false alarms.
+To use the original NASA/IBM weights instead, call `FloodModel(finetuned=False)` or pass `--original` on the command line.
 
 ## Limits
 
@@ -84,5 +86,5 @@ ask Ady for the file and pass it with `--weights` or `FloodModel(weights="path/t
 ## Credits and licence
 
 Models: Prithvi-EO-1.0-100M-sen1floods11 and Prithvi-EO-1.0-100M-burn-scar by NASA & IBM, Apache-2.0
-(https://huggingface.co/ibm-nasa-geospatial). Images: contains modified Copernicus Sentinel-2 data.
+(https://huggingface.co/ibm-nasa-geospatial); flood weights fine-tuned by SAOL on Copernicus EMS and UNOSAT flood maps. Images: contains modified Copernicus Sentinel-2 data.
 Test labels: Copernicus Emergency Management Service.

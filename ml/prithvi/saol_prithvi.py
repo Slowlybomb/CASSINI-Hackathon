@@ -5,7 +5,7 @@
 
 Python:
     from saol_prithvi import FloodModel, BurnModel
-    flood = FloodModel()                                    # downloads weights once (1.2 GB) into ml/prithvi/weights/
+    flood = FloodModel()                                    # downloads weights once (390 MB) into ml/prithvi/weights/
     result = flood.predict("before_6band.tif", "after_6band.tif")
     result.save("out/myarea_flood")                         # -> .tif (0/1 mask), .geojson (EPSG:4326 polygons), .png preview
     print(result.area_km2, result.geojson["features"][:1])
@@ -30,6 +30,8 @@ from scipy import ndimage
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEIGHTS = os.environ.get("SAOL_PRITHVI_WEIGHTS", os.path.join(HERE, "weights"))
 HF = "https://huggingface.co/ibm-nasa-geospatial/{repo}/resolve/main/{file}"
+# SAOL's fine-tuned flood weights (Prithvi flood model trained further on our flood events): GitHub release of this repo
+FINETUNED_URL = "https://github.com/Slowlybomb/CASSINI-Hackathon/releases/download/prithvi-models-v1/prithvi_flood_finetuned.pt"
 MODELS = {
     "flood": dict(repo="Prithvi-EO-1.0-100M-sen1floods11", file="sen1floods11_Prithvi_100M.pth", res=None,
                   mean=[0.14245495, 0.13921481, 0.12434631, 0.31420089, 0.20743526, 0.12046503],
@@ -75,11 +77,13 @@ class PrithviSeg(nn.Module):
         f = s.neck.fpn2(s.neck.fpn1(t.transpose(1, 2).reshape(B, D, g, g)))
         h = s.decode_head; return h.conv_seg(F.relu(h.convs[0].bn(h.convs[0].conv(f))))
 
-def _weights_file(kind):
-    m = MODELS[kind]; path = os.path.join(WEIGHTS, m["file"])
+def _weights_file(kind, finetuned=False):
+    m = MODELS[kind]
+    if finetuned: path, url, size = os.path.join(WEIGHTS, "prithvi_flood_finetuned.pt"), FINETUNED_URL, "390 MB"
+    else: path, url, size = os.path.join(WEIGHTS, m["file"]), HF.format(**m), "1.2 GB"
     if not os.path.exists(path):
-        os.makedirs(WEIGHTS, exist_ok=True); url = HF.format(**m)
-        print(f"downloading {m['repo']} weights (1.2 GB, once) from {url}", flush=True)
+        os.makedirs(WEIGHTS, exist_ok=True)
+        print(f"downloading {os.path.basename(path)} ({size}, once) from {url}", flush=True)
         urllib.request.urlretrieve(url, path + ".part"); os.replace(path + ".part", path)
     return path
 
@@ -132,10 +136,10 @@ class Result:
 
 class _Prithvi:
     kind = None
-    def __init__(self, weights=None, device=None):
+    def __init__(self, weights=None, device=None, finetuned=False):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu"); m = MODELS[self.kind]
         self.mean, self.std = torch.tensor(m["mean"])[:, None, None], torch.tensor(m["std"])[:, None, None]
-        self.net = PrithviSeg(); missing, _ = self.net.load_state_dict(_load_state(weights or _weights_file(self.kind)), strict=False)
+        self.net = PrithviSeg(); missing, _ = self.net.load_state_dict(_load_state(weights or _weights_file(self.kind, finetuned)), strict=False)
         if missing: raise RuntimeError(f"weights file does not match the network: {missing[:3]}")
         self.net.eval().to(self.device)
     @torch.no_grad()
@@ -152,8 +156,10 @@ class _Prithvi:
         return (acc / cnt.clamp(min=1))[:H, :W].numpy()
 
 class FloodModel(_Prithvi):
-    """Flood = water in AFTER and not water in BEFORE, then false-alarm filters (see clean())."""
+    """Flood = water in AFTER and not water in BEFORE, then false-alarm filters (see clean()).
+    Uses SAOL's fine-tuned weights by default (best: F1 0.69 on the unseen Italy flood); FloodModel(finetuned=False) = original NASA/IBM (0.67)."""
     kind = "flood"
+    def __init__(self, weights=None, device=None, finetuned=True): super().__init__(weights, device, finetuned)
     def predict(self, before, after, filters=True, min_area_ha=0.5):
         b, ref = read6(before); a, _ = read6(after, ref); valid = (a.sum(0) > 0) & (b.sum(0) > 0)
         if not valid.any(): raise ValueError("the before and after images do not overlap")
@@ -184,10 +190,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="SAOL Prithvi flood / wildfire mapping")
     ap.add_argument("kind", choices=["flood", "burn"]); ap.add_argument("images", nargs="+", help="flood: before.tif after.tif OUT   |   burn: after.tif OUT")
     ap.add_argument("--weights", help="use another weights file (e.g. SAOL's fine-tuned flood weights)"); ap.add_argument("--cpu", action="store_true")
+    ap.add_argument("--original", action="store_true", help="flood: use the original NASA/IBM weights instead of SAOL's fine-tuned ones")
     a = ap.parse_args(); dev = "cpu" if a.cpu else None
     if a.kind == "flood":
         if len(a.images) != 3: ap.error("flood needs: before.tif after.tif OUT")
-        r = FloodModel(a.weights, dev).predict(a.images[0], a.images[1]); out = a.images[2]
+        r = FloodModel(a.weights, dev, finetuned=not a.original).predict(a.images[0], a.images[1]); out = a.images[2]
     else:
         if len(a.images) != 2: ap.error("burn needs: after.tif OUT")
         r = BurnModel(a.weights, dev).predict(a.images[0]); out = a.images[1]
