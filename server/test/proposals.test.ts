@@ -101,3 +101,18 @@ describe('resetting suggestions', () => {
     assert.equal(store.resetSuggestions(), 0);
   });
 });
+
+describe('fire start incidents', () => {
+  it('are accepted and reach phones with their type label', async () => {
+    const { status, body } = await call('POST', '/incidents', {
+      type: 'fire_start', severity: 'high', title: 'Fire start: light sensor',
+      geometry: { type: 'Point', coordinates: [32.8, 46.552] },
+    });
+    assert.equal(status, 201);
+    const updates = (await call('GET', '/updates?since=0')).body.incidents as unknown as
+      { features: { id: string; properties: { typeLabel: string; kind: string } }[] };
+    const feature = updates.features.find((f) => f.id === body.id);
+    assert.equal(feature?.properties.typeLabel, 'Fire start');
+    assert.equal(feature?.properties.kind, 'incident');
+  });
+});

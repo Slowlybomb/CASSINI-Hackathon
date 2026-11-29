@@ -58,6 +58,7 @@ export const INCIDENT_TYPES = [
   'flooded_road',
   'people_trapped',
   'evacuation_needed',
+  'fire_start',
   'other',
 ] as const;
 export type IncidentType = (typeof INCIDENT_TYPES)[number];
@@ -112,6 +113,7 @@ export const INCIDENT_TYPE_LABELS: Record<IncidentType, string> = {
   flooded_road: 'Flooded road',
   people_trapped: 'People trapped',
   evacuation_needed: 'Evacuation needed',
+  fire_start: 'Fire start',
   other: 'Other',
 };
 

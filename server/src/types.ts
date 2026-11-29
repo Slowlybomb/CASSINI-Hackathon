@@ -9,6 +9,7 @@ export const INCIDENT_TYPES = [
   'flooded_road',
   'people_trapped',
   'evacuation_needed',
+  'fire_start',   // e.g. reported by a field sensor (sensors/)
   'other',
 ] as const;
 export type IncidentType = (typeof INCIDENT_TYPES)[number];
