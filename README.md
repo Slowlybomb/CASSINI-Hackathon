@@ -18,8 +18,9 @@ The [Copernicus imagery downloader](satellite/README.md) retrieves Sentinel-1 ra
 | Hleb | Computer science | Flutter app, offline map, and iPhone integration |
 | Emin | Computer science | Flood scenario, route data, map attribution, and demo walkthrough |
 | Elizabeth Wallace | Mechanical engineer, strong in math | |
-| Hasmina Juthy | Business | |
-| Chiara | Software engineering and AI/ML enthusiast | |
+| Hasmina Juthy | Business | Business |
+| Mohammad Shafi Mujahed |Computer Science| Satellite APIs |
+| Chiara | Software engineering and AI/ML enthusiast | Business and Project Architecture |
 
 The team has eight members. The [mobile app plan](app/PLAN.md) has the detailed handoff between Hleb and Emin.
 
